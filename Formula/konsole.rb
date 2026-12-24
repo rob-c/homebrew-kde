@@ -8,7 +8,7 @@ class Konsole < Formula
   head "https://invent.kde.org/utilities/konsole.git", branch: "master"
 
   # Everything the two resources below are pulled from, so the URLs stay short.
-  repo_url = "https://raw.githubusercontent.com/rob-c/homebrew-kde/ff491171d94e2e2f8a8d74313b5439a11212ca7a"
+  repo_url = "https://raw.githubusercontent.com/rob-c/homebrew-kde/72c09c1e3a26312a9558d6779c96cfb4731e0c4a"
 
   # macOS: KWindowEffects::enableBlurBehind() has no backend here, so a profile
   # with "Blur background" ticked got a translucent window with nothing blurred,
@@ -16,7 +16,7 @@ class Konsole < Formula
   # gives the window a real NSVisualEffectView and lets the alpha through.
   patch do
     url "#{repo_url}/patches/konsole-macos-vibrancy.patch"
-    sha256 "f57dce23e630ba871c96155a4a06894fcc9fb36830561526e623818facc90f33"
+    sha256 "9fd4b2ba2582f54f33da1d42ce3a9a786db7329054cb42cc026d309ee9e45002"
   end
 
   # Breeze with 85% opacity and blur switched on: the look Kubuntu ships and the

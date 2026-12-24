@@ -8,7 +8,7 @@ class Konsole < Formula
   head "https://invent.kde.org/utilities/konsole.git", branch: "master"
 
   # Everything the two resources below are pulled from, so the URLs stay short.
-  repo_url = "https://raw.githubusercontent.com/rob-c/homebrew-kde/PLACEHOLDER_SHA"
+  repo_url = "https://raw.githubusercontent.com/rob-c/homebrew-kde/ff491171d94e2e2f8a8d74313b5439a11212ca7a"
 
   # macOS: KWindowEffects::enableBlurBehind() has no backend here, so a profile
   # with "Blur background" ticked got a translucent window with nothing blurred,
@@ -23,14 +23,14 @@ class Konsole < Formula
   # one iTerm2 users expect, ready to pick in Settings -> Edit Current Profile.
   resource "BreezeBlurred" do
     url "#{repo_url}/konsole-extra/BreezeBlurred.colorscheme"
-    sha256 "PLACEHOLDER_SCHEME_SHA"
+    sha256 "a792124f5d10eca3abac9b7ce7c39fcdece134f36aa607276c82942efff9c480"
   end
 
   # iTerm2-style inline images. Konsole already speaks the OSC 1337 file protocol;
   # this is the sender, the same job iTerm2's imgcat does.
   resource "kde-imgcat" do
     url "#{repo_url}/konsole-extra/kde-imgcat"
-    sha256 "PLACEHOLDER_IMGCAT_SHA"
+    sha256 "672f9d48f28152fec4173bd181bae9c5153e56829ff6d8c65bbdd5c6e2adafc2"
   end
 
   depends_on "cmake" => [:build, :test]

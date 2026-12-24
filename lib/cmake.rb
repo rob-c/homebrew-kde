@@ -50,9 +50,7 @@ end
 # SystemCommand rather than Kernel#system, because this file defines top-level
 # helpers and quiet_system is a formula instance method.
 def plist_buddy(plist, command)
-  SystemCommand.system_command("/usr/libexec/PlistBuddy", args: ["-c", command, plist],
-                               must_succeed: false, print_stderr: false,
-                               print_stdout: false)
+  SystemCommand.quiet_system("/usr/libexec/PlistBuddy", "-c", command, plist)
 end
 
 # Write that environment into <bundle>/Contents/Info.plist and re-sign. Editing
@@ -65,10 +63,9 @@ def kde_write_app_environment(bundle)
   plist_buddy plist, "Delete :LSEnvironment:QT_QPA_PLATFORMTHEME"
   kde_app_environment.each do |key, value|
     plist_buddy plist, "Delete :LSEnvironment:#{key}"
-    SystemCommand.system_command("/usr/libexec/PlistBuddy",
-                                 args: ["-c", "Add :LSEnvironment:#{key} string #{value}", plist],
-                                 must_succeed: true, print_stdout: false)
+    SystemCommand.run!("/usr/libexec/PlistBuddy",
+                       args: ["-c", "Add :LSEnvironment:#{key} string #{value}", plist],
+                       print_stdout: false)
   end
-  SystemCommand.system_command("codesign", args: ["--force", "-s", "-", bundle],
-                               must_succeed: true, print_stdout: false)
+  SystemCommand.run!("codesign", args: ["--force", "-s", "-", bundle], print_stdout: false)
 end

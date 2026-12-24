@@ -51,20 +51,14 @@ class Dolphin < Formula
     # Editing Info.plist invalidates the bundle signature; re-sign so macOS keeps
     # launching it (a stale signature gets the app SIGKILLed on launch).
     system "codesign", "--force", "-s", "-", "#{bin}/dolphin.app"
-  end
 
-  def post_install
-    mkdir_p HOMEBREW_PREFIX/"share/dolphin"
-    # The rcc is only a convenience copy of the theme; the icon themes are
-    # installed as loose files, so link it only when it exists and never leave a
-    # dangling symlink behind.
-    rcc = HOMEBREW_PREFIX/"share/icons/breeze/breeze-icons.rcc"
-    link = HOMEBREW_PREFIX/"share/dolphin/icontheme.rcc"
-    if rcc.exist?
-      ln_sf rcc, link
-    else
-      rm_f link
-    end
+    # Dolphin reads a convenience icontheme.rcc next to its colour schemes. The
+    # icon themes are installed as loose files, so link the Breeze rcc only when
+    # it exists. This has to happen in the keg during install: recent Homebrew
+    # runs post_install in a context that cannot create files below
+    # HOMEBREW_PREFIX (the step failed with "Operation not permitted").
+    rcc = share/"icons/breeze/breeze-icons.rcc"
+    ln_sf "../../icons/breeze/breeze-icons.rcc", share/"dolphin/icontheme.rcc" if rcc.exist?
   end
 
   def caveats

@@ -54,11 +54,13 @@ class Konsole < Formula
     parts = lib/"qt5/plugins/kf5/parts"
     mkdir_p parts
     ln_sf lib/"qt5/plugins/konsolepart.so", parts/"konsolepart.so"
-  end
 
-  def post_install
-    mkdir_p HOMEBREW_PREFIX/"share/konsole"
-    ln_sf HOMEBREW_PREFIX/"share/icons/breeze/breeze-icons.rcc", HOMEBREW_PREFIX/"share/konsole/icontheme.rcc"
+    # Konsole reads its icon theme from an icontheme.rcc next to its colour
+    # schemes. Done inside the keg (instead of post_install, which recent
+    # Homebrew runs in a context that fails to create it in the shared prefix)
+    # so brew owns the link like any other file.
+    rcc = share/"icons/breeze/breeze-icons.rcc"
+    ln_sf "../../../icons/breeze/breeze-icons.rcc", share/"konsole/icontheme.rcc" if rcc.exist?
   end
 
   def caveats

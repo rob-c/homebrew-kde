@@ -22,7 +22,7 @@ class Kf5Solid < Formula
   # and the com.apple.os.update-* snapshot mounts. Dolphin then shows a dozen
   # unusable "devices" in the Places panel. Keep only / and /Volumes/...
   patch do
-    url "https://raw.githubusercontent.com/rob-c/homebrew-kde/main/patches/kf5-solid-iokit-volume-filter.patch"
+    url "https://raw.githubusercontent.com/rob-c/homebrew-kde/5eaa9ac42611677b39361fa79e7118914208a552/patches/kf5-solid-iokit-volume-filter.patch"
     sha256 "0a7a870900ef01b8373d4071d4d1118adbf8b1522a2edff083138ae57a8fe6d2"
   end
 

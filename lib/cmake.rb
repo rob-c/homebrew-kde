@@ -49,9 +49,14 @@ def kde_write_app_environment(bundle)
   plist = "#{bundle}/Contents/Info.plist"
   # A platform theme left over from an older install would take the native menu
   # bar away, so remove it explicitly instead of only writing our own keys.
-  quiet_system "/usr/libexec/PlistBuddy", "-c", "Delete :LSEnvironment:QT_QPA_PLATFORMTHEME", plist
+  # Kernel#system, not quiet_system: this helper is a top-level method, not a
+  # formula instance method. A missing key only makes PlistBuddy fail, which is
+  # exactly what we want to ignore.
+  system "/usr/libexec/PlistBuddy", "-c", "Delete :LSEnvironment:QT_QPA_PLATFORMTHEME", plist,
+         out: File::NULL, err: File::NULL
   kde_app_environment.each do |key, value|
-    quiet_system "/usr/libexec/PlistBuddy", "-c", "Delete :LSEnvironment:#{key}", plist
+    system "/usr/libexec/PlistBuddy", "-c", "Delete :LSEnvironment:#{key}", plist,
+           out: File::NULL, err: File::NULL
     system "/usr/libexec/PlistBuddy", "-c", "Add :LSEnvironment:#{key} string #{value}", plist
   end
   system "codesign", "--force", "-s", "-", bundle

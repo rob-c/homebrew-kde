@@ -1,44 +1,45 @@
 --- a/src/solid/devices/backends/iokit/iokitstorageaccess.cpp
 +++ b/src/solid/devices/backends/iokit/iokitstorageaccess.cpp
-@@ -9,6 +9,28 @@
+@@ -9,6 +9,31 @@
  #include <CoreFoundation/CoreFoundation.h>
  #include <DiskArbitration/DiskArbitration.h>
  
 +namespace {
-+// macOS mounts its own bookkeeping volumes under /System/Volumes (Preboot,
-+// Update, VM, xarts, iSCPreboot, Hardware) and hides them from Finder with the
-+// MNT_NOBROWSE flag. Everything a user can actually open lives at "/" or under
-+// /Volumes. Without this test Solid reports each synthetic APFS volume as a
-+// separate device, and Dolphin's Places panel fills with "AppleAPFSMedia",
-+// "Container", "Preboot", "VM" and similar entries that cannot be used.
-+bool isUserVisibleMountPoint(const QString &mountPoint)
++// macOS mounts its own bookkeeping volumes under /System/Volumes (Data,
++// Preboot, Update, VM, xarts, iSCPreboot, Hardware) and hides them from Finder
++// with MNT_NOBROWSE; the sealed snapshot of the boot volume shows up as
++// /Volumes/com.apple.os.update-<hash> while an update is staged. Every volume a
++// user can actually open lives at "/" or under /Volumes/<name>. Without this
++// test Solid reports each synthetic APFS volume as a separate device, so
++// Dolphin's Places panel fills with "Preboot", "VM", "Update" and "Hardware"
++// entries that cannot be used.
++bool isHiddenSystemMountPoint(const QString &mountPoint)
 +{
 +    if (mountPoint.isEmpty()) {
++        // not mounted: leave the decision to the existing "Open" test
 +        return false;
 +    }
 +    if (mountPoint == QLatin1String("/")) {
-+        return true;
-+    }
-+    if (mountPoint.startsWith(QLatin1String("/System/Volumes/"))) {
 +        return false;
 +    }
-+    return mountPoint.startsWith(QLatin1String("/Volumes/"));
++    if (mountPoint.startsWith(QLatin1String("/System/Volumes/"))) {
++        return true;
++    }
++    return mountPoint.startsWith(QLatin1String("/Volumes/com.apple.os.update-"));
 +}
 +} // namespace
 +
  using namespace Solid::Backends::IOKit;
  
  IOKitStorageAccess::IOKitStorageAccess(IOKitDevice *device)
-@@ -59,6 +81,16 @@
+@@ -59,6 +84,14 @@
  
  bool IOKitStorageAccess::isIgnored() const
  {
 +    // Drop the volumes macOS keeps for itself: the sealed system snapshot, the
 +    // Preboot/Update/VM/xarts/Hardware volumes and every unmounted APFS
 +    // container member. Only "/" and /Volumes entries survive.
-+    const QString visibleMountPoint = filePath();
-+    if (!isUserVisibleMountPoint(visibleMountPoint)
-+        || visibleMountPoint.contains(QLatin1String("/com.apple.os.update-"))) {
++    if (isHiddenSystemMountPoint(filePath())) {
 +        m_device->setProperty("isIgnored", QVariant(true));
 +        return true;
 +    }
@@ -46,3 +47,55 @@
      if (m_device->iOKitPropertyExists(QStringLiteral("Open"))) {
          // ignore storage volumes that aren't mounted
          bool isIgnored = m_device->property(QStringLiteral("Open")).toBool() == false;
+--- a/src/solid/devices/backends/iokit/iokitvolume.cpp
++++ b/src/solid/devices/backends/iokit/iokitvolume.cpp
+@@ -9,6 +9,37 @@
+ 
+ #include <CoreFoundation/CoreFoundation.h>
+ 
++namespace {
++// See iokitstorageaccess.cpp: the APFS volumes macOS keeps for itself are not
++// user-openable mount points and must not appear as Solid devices.
++bool isHiddenSystemMountPoint(const QString &mountPoint)
++{
++    if (mountPoint.isEmpty()) {
++        return false;
++    }
++    if (mountPoint == QLatin1String("/")) {
++        return false;
++    }
++    if (mountPoint.startsWith(QLatin1String("/System/Volumes/"))) {
++        return true;
++    }
++    return mountPoint.startsWith(QLatin1String("/Volumes/com.apple.os.update-"));
++}
++
++//! Where this volume is mounted, or an empty string when it is not mounted.
++QString volumeMountPoint(Solid::Backends::IOKit::DADictionary *dict)
++{
++    QString mountPoint;
++    if (const CFURLRef urlRef = dict->cfUrLRefForKey(kDADiskDescriptionVolumePathKey)) {
++        const CFStringRef pathRef = CFURLCopyFileSystemPath(urlRef, kCFURLPOSIXPathStyle);
++        mountPoint = QString::fromCFString(pathRef);
++        CFRelease(pathRef);
++    }
++    dict->releaseDict();
++    return mountPoint;
++}
++} // namespace
++
+ using namespace Solid::Backends::IOKit;
+ 
+ IOKitVolume::IOKitVolume(IOKitDevice *device)
+@@ -30,6 +61,11 @@
+ 
+ bool IOKitVolume::isIgnored() const
+ {
++    if (isHiddenSystemMountPoint(volumeMountPoint(daDict))) {
++        m_device->setProperty("isIgnored", true);
++        m_device->setProperty("isMounted", false);
++        return true;
++    }
+     // ignore storage volumes that aren't mounted
+     bool isIgnored = m_device->property(QStringLiteral("Open")).toBool() == false;
+     m_device->setProperty("isIgnored", isIgnored);

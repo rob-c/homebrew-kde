@@ -1,28 +1,3 @@
-diff --git a/smb/kded/notifier.cpp b/smb/kded/notifier.cpp
-index 9997dac..585ea32 100644
---- a/smb/kded/notifier.cpp
-+++ b/smb/kded/notifier.cpp
-@@ -2,6 +2,7 @@
- // SPDX-FileCopyrightText: 2020-2021 Harald Sitter <sitter@kde.org>
- 
- #include <KDirNotify>
-+#include <KJob>
- #include <KPasswdServerClient>
- 
- #include <QCommandLineParser>
-@@ -30,6 +31,12 @@ public:
-     {
-         return m_passwd.checkAuthInfo(&info, 0, 0);
-     }
-+    int openPasswordDialog(KIO::AuthInfo &) override
-+    {
-+        // kded has no user interface to ask for credentials in; the worker in
-+        // KIO does that job.
-+        return KJob::UserCanceled;
-+    }
- };
- 
- // Trivial move action wrapper. Moves happen in two subsequent events so
 diff --git a/smb/kio_smb.h b/smb/kio_smb.h
 index 4126e88..e74f576 100644
 --- a/smb/kio_smb.h

@@ -1,6 +1,6 @@
 --- a/src/solid/devices/backends/iokit/iokitstorageaccess.cpp
 +++ b/src/solid/devices/backends/iokit/iokitstorageaccess.cpp
-@@ -9,6 +9,31 @@
+@@ -9,6 +9,55 @@
  #include <CoreFoundation/CoreFoundation.h>
  #include <DiskArbitration/DiskArbitration.h>
  
@@ -27,19 +27,45 @@
 +    }
 +    return mountPoint.startsWith(QLatin1String("/Volumes/com.apple.os.update-"));
 +}
++
++// The sealed system snapshot of the boot volume is a separate APFS volume whose
++// media name is com.apple.os.update-<hash>. It reports its mount point as "/",
++// exactly like the real boot volume, so a mount-point test alone cannot tell
++// them apart - and Dolphin then shows the snapshot as the volume owning every
++// path below /. Match the media name as well.
++// APFS containers, volume-group members and partition-table nodes are published
++// as StorageVolume with usage FileSystem, yet DiskArbitration gives them no
++// volume name and they have no mount point. A real disk that merely happens to
++// be unmounted still carries its volume name, so a missing name is the
++// discriminator: without this test Dolphin lists "AppleAPFSMedia",
++// "Container" and "iBootSystemContainer" in its Devices group.
++bool isContainerNode(const QString &mountPoint, const QString &volumeName)
++{
++    return mountPoint.isEmpty() && volumeName.isEmpty();
++}
++
++bool isHiddenSystemVolume(const QString &mountPoint, const QString &mediaName)
++{
++    if (mediaName.startsWith(QLatin1String("com.apple.os.update-"))) {
++        return true;
++    }
++    return isHiddenSystemMountPoint(mountPoint);
++}
 +} // namespace
 +
  using namespace Solid::Backends::IOKit;
  
  IOKitStorageAccess::IOKitStorageAccess(IOKitDevice *device)
-@@ -59,6 +84,14 @@
+@@ -59,6 +108,16 @@
  
  bool IOKitStorageAccess::isIgnored() const
  {
 +    // Drop the volumes macOS keeps for itself: the sealed system snapshot, the
 +    // Preboot/Update/VM/xarts/Hardware volumes and every unmounted APFS
 +    // container member. Only "/" and /Volumes entries survive.
-+    if (isHiddenSystemMountPoint(filePath())) {
++    const QString mountPoint = filePath();
++    if (isHiddenSystemVolume(mountPoint, daDict->stringForKey(kDADiskDescriptionMediaNameKey))
++        || isContainerNode(mountPoint, daDict->stringForKey(kDADiskDescriptionVolumeNameKey))) {
 +        m_device->setProperty("isIgnored", QVariant(true));
 +        return true;
 +    }
@@ -49,7 +75,7 @@
          bool isIgnored = m_device->property(QStringLiteral("Open")).toBool() == false;
 --- a/src/solid/devices/backends/iokit/iokitvolume.cpp
 +++ b/src/solid/devices/backends/iokit/iokitvolume.cpp
-@@ -9,6 +9,37 @@
+@@ -9,6 +9,61 @@
  
  #include <CoreFoundation/CoreFoundation.h>
  
@@ -70,6 +96,30 @@
 +    return mountPoint.startsWith(QLatin1String("/Volumes/com.apple.os.update-"));
 +}
 +
++// The sealed system snapshot of the boot volume is a separate APFS volume whose
++// media name is com.apple.os.update-<hash>. It reports its mount point as "/",
++// exactly like the real boot volume, so a mount-point test alone cannot tell
++// them apart - and Dolphin then shows the snapshot as the volume owning every
++// path below /. Match the media name as well.
++// APFS containers, volume-group members and partition-table nodes are published
++// as StorageVolume with usage FileSystem, yet DiskArbitration gives them no
++// volume name and they have no mount point. A real disk that merely happens to
++// be unmounted still carries its volume name, so a missing name is the
++// discriminator: without this test Dolphin lists "AppleAPFSMedia",
++// "Container" and "iBootSystemContainer" in its Devices group.
++bool isContainerNode(const QString &mountPoint, const QString &volumeName)
++{
++    return mountPoint.isEmpty() && volumeName.isEmpty();
++}
++
++bool isHiddenSystemVolume(const QString &mountPoint, const QString &mediaName)
++{
++    if (mediaName.startsWith(QLatin1String("com.apple.os.update-"))) {
++        return true;
++    }
++    return isHiddenSystemMountPoint(mountPoint);
++}
++
 +//! Where this volume is mounted, or an empty string when it is not mounted.
 +QString volumeMountPoint(Solid::Backends::IOKit::DADictionary *dict)
 +{
@@ -87,11 +137,13 @@
  using namespace Solid::Backends::IOKit;
  
  IOKitVolume::IOKitVolume(IOKitDevice *device)
-@@ -30,6 +61,11 @@
+@@ -30,6 +85,13 @@
  
  bool IOKitVolume::isIgnored() const
  {
-+    if (isHiddenSystemMountPoint(volumeMountPoint(daDict))) {
++    const QString mountPoint = volumeMountPoint(daDict);
++    if (isHiddenSystemVolume(mountPoint, daDict->stringForKey(kDADiskDescriptionMediaNameKey))
++        || isContainerNode(mountPoint, daDict->stringForKey(kDADiskDescriptionVolumeNameKey))) {
 +        m_device->setProperty("isIgnored", true);
 +        m_device->setProperty("isMounted", false);
 +        return true;

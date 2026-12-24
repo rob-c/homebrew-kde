@@ -10,11 +10,12 @@ class KdePlatformtheme < Formula
   depends_on "qt@5"
 
   def install
-    system "cmake", "-S", ".", "-B", "build",
+    # std_cmake_args installs into the keg (prefix). Never point the install at
+    # HOMEBREW_PREFIX: recent Homebrew refuses writes outside the keg, and brew
+    # must own the symlink in lib/qt5/plugins/platformthemes.
+    system "cmake", "-S", ".", "-B", "build", *std_cmake_args,
            "-DCMAKE_BUILD_TYPE=Release",
-           "-DCMAKE_PREFIX_PATH=#{HOMEBREW_PREFIX};#{Formula["qt@5"].opt_prefix}",
-           "-DCMAKE_INSTALL_PREFIX=#{HOMEBREW_PREFIX}",
-           "-DCMAKE_OSX_ARCHITECTURES=arm64"
+           "-DCMAKE_PREFIX_PATH=#{HOMEBREW_PREFIX};#{Formula["qt@5"].opt_prefix}"
     system "cmake", "--build", "build"
     system "cmake", "--install", "build"
   end

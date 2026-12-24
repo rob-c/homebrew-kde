@@ -39,7 +39,7 @@
 +    const QString visibleMountPoint = filePath();
 +    if (!isUserVisibleMountPoint(visibleMountPoint)
 +        || visibleMountPoint.contains(QLatin1String("/com.apple.os.update-"))) {
-+        m_device->setProperty(QStringLiteral("isIgnored"), QVariant(true));
++        m_device->setProperty("isIgnored", QVariant(true));
 +        return true;
 +    }
 +

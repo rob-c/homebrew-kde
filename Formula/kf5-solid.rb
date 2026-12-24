@@ -23,7 +23,7 @@ class Kf5Solid < Formula
   # unusable "devices" in the Places panel. Keep only / and /Volumes/...
   patch do
     url "https://raw.githubusercontent.com/rob-c/homebrew-kde/main/patches/kf5-solid-iokit-volume-filter.patch"
-    sha256 "1216985a2041cc5279586ae3dbc465aca29fbb0cab5f67885398a2fe60c25f59"
+    sha256 "0a7a870900ef01b8373d4071d4d1118adbf8b1522a2edff083138ae57a8fe6d2"
   end
 
   def install

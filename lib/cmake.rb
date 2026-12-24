@@ -20,3 +20,39 @@ def kde_cmake_args
     -D KF_IGNORE_PLATFORM_CHECK=ON
   ]
 end
+
+# The environment a KDE app needs when it is started from Finder, the Dock or
+# "open -a" rather than from a shell: LaunchServices gives such a process almost
+# nothing. Written into the bundle's Info.plist as LSEnvironment by
+# kde_write_app_environment below.
+#
+# QT_STYLE_OVERRIDE=kdestyle (from kde-platformtheme) applies the kdeglobals
+# palette and the KDE icon theme through a QStyle plugin. QT_QPA_PLATFORMTHEME is
+# deliberately *not* set: a platform theme other than cocoa means
+# QPlatformTheme::createPlatformMenuBar() is gone, and with it the native macOS
+# menu bar (and the native open/save panels).
+def kde_app_environment
+  qtpp = `#{Formula["qt@5"].bin}/qtpaths --plugin-dir`.chomp
+  {
+    "QT_PLUGIN_PATH"             => "#{qtpp}:#{HOMEBREW_PREFIX}/lib/qt5/plugins",
+    "QT_STYLE_OVERRIDE"          => "kdestyle",
+    "XDG_DATA_DIRS"              => "#{HOMEBREW_PREFIX}/share",
+    "DYLD_FALLBACK_LIBRARY_PATH" => "#{HOMEBREW_PREFIX}/lib",
+    "DBUS_SESSION_BUS_ADDRESS"   => "unix:path=#{HOMEBREW_PREFIX}/var/run/dbus/session-bus-socket",
+  }
+end
+
+# Write that environment into <bundle>/Contents/Info.plist and re-sign. Editing
+# the plist invalidates the bundle signature, and a stale signature gets the app
+# SIGKILLed on launch, so the codesign call is not optional.
+def kde_write_app_environment(bundle)
+  plist = "#{bundle}/Contents/Info.plist"
+  # A platform theme left over from an older install would take the native menu
+  # bar away, so remove it explicitly instead of only writing our own keys.
+  quiet_system "/usr/libexec/PlistBuddy", "-c", "Delete :LSEnvironment:QT_QPA_PLATFORMTHEME", plist
+  kde_app_environment.each do |key, value|
+    quiet_system "/usr/libexec/PlistBuddy", "-c", "Delete :LSEnvironment:#{key}", plist
+    system "/usr/libexec/PlistBuddy", "-c", "Add :LSEnvironment:#{key} string #{value}", plist
+  end
+  system "codesign", "--force", "-s", "-", bundle
+end

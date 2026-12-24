@@ -12,6 +12,7 @@ class Ark < Formula
   depends_on "kde-mac/kde/kf5-kdoctools" => :build
   depends_on "ninja" => :build
 
+  depends_on "kde-mac/kde/kde-platformtheme"
   depends_on "kde-mac/kde/kf5-kconfig"
   depends_on "kde-mac/kde/kf5-kcrash"
   depends_on "kde-mac/kde/kf5-kdbusaddons"
@@ -31,6 +32,9 @@ class Ark < Formula
     system "cmake", "--build", "build"
     system "cmake", "--install", "build"
     prefix.install "build/install_manifest.txt"
+    # Ark is launched from Dolphin and from Finder; both need the KDE
+    # environment and the native menu bar the cocoa platform theme provides.
+    kde_write_app_environment "#{bin}/ark.app" if (bin/"ark.app/Contents/Info.plist").exist?
   end
 
   def caveats

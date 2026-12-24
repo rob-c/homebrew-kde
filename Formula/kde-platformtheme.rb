@@ -2,7 +2,7 @@ class KdePlatformtheme < Formula
   desc "KDE colour scheme and icon theme for KDE apps on macOS, applied through a Qt style plugin"
   homepage "https://invent.kde.org/plasma/plasma-integration"
   url "https://raw.githubusercontent.com/rob-c/homebrew-kde/67f47008a9787adba2f7053374da2d9ba0146ae5/patches/kdeplatformtheme-1.2.0.tar.gz"
-  sha256 "9d4ac91115410d2eed7e65c828d661270522677479d0298c70cbd93d17fca6f8"
+  sha256 "882cffc290446a86581fe692e903267dd1ae4825edc997dda8e157bda5ae1410"
 
   depends_on "cmake" => :build
   depends_on "ninja" => :build

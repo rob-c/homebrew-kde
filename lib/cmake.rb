@@ -45,19 +45,30 @@ end
 # Write that environment into <bundle>/Contents/Info.plist and re-sign. Editing
 # the plist invalidates the bundle signature, and a stale signature gets the app
 # SIGKILLed on launch, so the codesign call is not optional.
+# Run one PlistBuddy command against a plist, quietly and infallibly: the
+# "Delete" of a key an older install never wrote is expected to fail.
+# SystemCommand rather than Kernel#system, because this file defines top-level
+# helpers and quiet_system is a formula instance method.
+def plist_buddy(plist, command)
+  SystemCommand.system_command("/usr/libexec/PlistBuddy", args: ["-c", command, plist],
+                               must_succeed: false, print_stderr: false,
+                               print_stdout: false)
+end
+
+# Write that environment into <bundle>/Contents/Info.plist and re-sign. Editing
+# the plist invalidates the bundle signature, and a stale signature gets the app
+# SIGKILLed on launch, so the codesign call is not optional.
 def kde_write_app_environment(bundle)
   plist = "#{bundle}/Contents/Info.plist"
   # A platform theme left over from an older install would take the native menu
   # bar away, so remove it explicitly instead of only writing our own keys.
-  # Kernel#system, not quiet_system: this helper is a top-level method, not a
-  # formula instance method. A missing key only makes PlistBuddy fail, which is
-  # exactly what we want to ignore.
-  system "/usr/libexec/PlistBuddy", "-c", "Delete :LSEnvironment:QT_QPA_PLATFORMTHEME", plist,
-         out: File::NULL, err: File::NULL
+  plist_buddy plist, "Delete :LSEnvironment:QT_QPA_PLATFORMTHEME"
   kde_app_environment.each do |key, value|
-    system "/usr/libexec/PlistBuddy", "-c", "Delete :LSEnvironment:#{key}", plist,
-           out: File::NULL, err: File::NULL
-    system "/usr/libexec/PlistBuddy", "-c", "Add :LSEnvironment:#{key} string #{value}", plist
+    plist_buddy plist, "Delete :LSEnvironment:#{key}"
+    SystemCommand.system_command("/usr/libexec/PlistBuddy",
+                                 args: ["-c", "Add :LSEnvironment:#{key} string #{value}", plist],
+                                 must_succeed: true, print_stdout: false)
   end
-  system "codesign", "--force", "-s", "-", bundle
+  SystemCommand.system_command("codesign", args: ["--force", "-s", "-", bundle],
+                               must_succeed: true, print_stdout: false)
 end

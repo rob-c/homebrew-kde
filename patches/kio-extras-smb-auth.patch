@@ -1,0 +1,267 @@
+diff --git a/smb/kded/notifier.cpp b/smb/kded/notifier.cpp
+index 9997dac..585ea32 100644
+--- a/smb/kded/notifier.cpp
++++ b/smb/kded/notifier.cpp
+@@ -2,6 +2,7 @@
+ // SPDX-FileCopyrightText: 2020-2021 Harald Sitter <sitter@kde.org>
+ 
+ #include <KDirNotify>
++#include <KJob>
+ #include <KPasswdServerClient>
+ 
+ #include <QCommandLineParser>
+@@ -30,6 +31,12 @@ public:
+     {
+         return m_passwd.checkAuthInfo(&info, 0, 0);
+     }
++    int openPasswordDialog(KIO::AuthInfo &) override
++    {
++        // kded has no user interface to ask for credentials in; the worker in
++        // KIO does that job.
++        return KJob::UserCanceled;
++    }
+ };
+ 
+ // Trivial move action wrapper. Moves happen in two subsequent events so
+diff --git a/smb/kio_smb.h b/smb/kio_smb.h
+index 4126e88..e74f576 100644
+--- a/smb/kio_smb.h
++++ b/smb/kio_smb.h
+@@ -148,6 +148,15 @@ protected:
+      */
+     static int cache_stat(const SMBUrl &url, struct stat *st);
+ 
++    /**
++     * Description :  cache_stat(), but if the server refuses the session it asks
++     *                for credentials and retries once. Members must use this
++     *                instead of cache_stat() so that opening a file on a share
++     *                that needs a login works the same way browsing it does.
++     * Return :       errno style code, 0 on success
++     */
++    int statWithAuthRetry(const SMBUrl &url, struct stat *st);
++
+     //---------------------------------------------
+     // Configuration functions (kio_smb_config.cpp)
+     //---------------------------------------------
+diff --git a/smb/kio_smb_browse.cpp b/smb/kio_smb_browse.cpp
+index d8e8066..b5c09e6 100644
+--- a/smb/kio_smb_browse.cpp
++++ b/smb/kio_smb_browse.cpp
+@@ -41,9 +41,29 @@ int SMBWorker::cache_stat(const SMBUrl &url, struct stat *st)
+     return cacheStatErr;
+ }
+ 
++int SMBWorker::statWithAuthRetry(const SMBUrl &url, struct stat *st)
++{
++    int err = cache_stat(url, st);
++    // libsmbclient reports a rejected user name as ENOENT (the server answers
++    // NT_STATUS_NO_SUCH_USER), so ENOENT is worth a prompt only when the URL
++    // names a user; for an anonymous URL it is just a missing file.
++    const bool authFailure = err == EACCES || err == EPERM || err == EINVAL || (err == ENOENT && !url.userName().isEmpty());
++    if (!authFailure) {
++        return err;
++    }
++    SMBUrl authUrl = url;
++    qCDebug(KIO_SMB_LOG) << "stat failed with" << err << ", trying checkPassword";
++    if (checkPassword(authUrl) != KJob::NoError) {
++        return err;
++    }
++    // Retry with the user-qualified URL so libsmbclient picks up the credentials
++    // that checkPassword() just cached.
++    return cache_stat(authUrl, st);
++}
++
+ int SMBWorker::browse_stat_path(const SMBUrl &url, UDSEntry &udsentry)
+ {
+-    int cacheStatErr = cache_stat(url, &st);
++    int cacheStatErr = statWithAuthRetry(url, &st);
+     if (cacheStatErr == 0) {
+         return statToUDSEntry(url, st, udsentry);
+     }
+diff --git a/smb/kio_smb_dir.cpp b/smb/kio_smb_dir.cpp
+index 9e1d781..6551f55 100644
+--- a/smb/kio_smb_dir.cpp
++++ b/smb/kio_smb_dir.cpp
+@@ -43,7 +43,7 @@ WorkerResult SMBWorker::smbCopy(const QUrl &ksrc, const QUrl &kdst, int permissi
+     SMBUrl dst = kdst;
+ 
+     // Obtain information about source
+-    int errNum = cache_stat(src, &st);
++    int errNum = statWithAuthRetry(src, &st);
+     if (errNum != 0) {
+         if (errNum == EACCES) {
+             return WorkerResult::fail(KIO::ERR_ACCESS_DENIED, src.toDisplayString());
+@@ -57,7 +57,7 @@ WorkerResult SMBWorker::smbCopy(const QUrl &ksrc, const QUrl &kdst, int permissi
+     totalSize(srcSize);
+ 
+     // Check to se if the destination exists
+-    errNum = cache_stat(dst, &st);
++    errNum = statWithAuthRetry(dst, &st);
+     if (errNum == 0) {
+         if (S_ISDIR(st.st_mode)) {
+             return WorkerResult::fail(KIO::ERR_DIR_ALREADY_EXIST, dst.toDisplayString());
+@@ -196,7 +196,7 @@ WorkerResult SMBWorker::smbCopyGet(const QUrl &ksrc, const QUrl &kdst, int permi
+     const SMBUrl src(ksrc);
+ 
+     // Obtain information about source
+-    int errNum = cache_stat(src, &st);
++    int errNum = statWithAuthRetry(src, &st);
+     if (errNum != 0) {
+         if (errNum == EACCES) {
+             return WorkerResult::fail(KIO::ERR_ACCESS_DENIED, src.toDisplayString());
+@@ -460,7 +460,7 @@ WorkerResult SMBWorker::mkdir(const QUrl &kurl, int permissions)
+ 
+     if (retVal < 0) {
+         if (errNum == EEXIST) {
+-            errNum = cache_stat(m_current_url, &st);
++            errNum = statWithAuthRetry(m_current_url, &st);
+             if (errNum == 0 && S_ISDIR(st.st_mode)) {
+                 return WorkerResult::fail(KIO::ERR_DIR_ALREADY_EXIST, m_current_url.toDisplayString());
+             }
+@@ -515,13 +515,13 @@ WorkerResult SMBWorker::rename(const QUrl &ksrc, const QUrl &kdest, KIO::JobFlag
+     struct stat srcStat {};
+     if (src.path().compare(dst.path(), Qt::CaseInsensitive) == 0) {
+         qCDebug(KIO_SMB_LOG) << "smbc_rename " << "src and dst insensitive equal, performing inode comparision";
+-        errNum = cache_stat(dst, &st);
++        errNum = statWithAuthRetry(dst, &st);
+         if (errNum == 0) {
+             hasSrcStat = true;
+             srcStat = st;
+         }
+     }
+-    errNum = cache_stat(dst, &st);
++    errNum = statWithAuthRetry(dst, &st);
+     if (errNum == 0 && !sameInodeStat(hasSrcStat, srcStat, st)) {
+         if (S_ISDIR(st.st_mode)) {
+             qCDebug(KIO_SMB_LOG) << "KIO::ERR_DIR_ALREADY_EXIST";
+@@ -545,7 +545,7 @@ WorkerResult SMBWorker::rename(const QUrl &ksrc, const QUrl &kdest, KIO::JobFlag
+         qCDebug(KIO_SMB_LOG) << "failed ";
+         switch (errNum) {
+         case ENOENT:
+-            errNum = cache_stat(src, &st);
++            errNum = statWithAuthRetry(src, &st);
+             if (errNum != 0) {
+                 if (errNum == EACCES) {
+                     qCDebug(KIO_SMB_LOG) << "KIO::ERR_ACCESS_DENIED";
+diff --git a/smb/kio_smb_file.cpp b/smb/kio_smb_file.cpp
+index 52aa2cb..2edc648 100644
+--- a/smb/kio_smb_file.cpp
++++ b/smb/kio_smb_file.cpp
+@@ -37,7 +37,7 @@ WorkerResult SMBWorker::get(const QUrl &kurl)
+ 
+     // Stat
+     SMBUrl url = kurl;
+-    int errNum = cache_stat(url, &st);
++    int errNum = statWithAuthRetry(url, &st);
+     if (errNum != 0) {
+         if (errNum == EACCES) {
+             return WorkerResult::fail(KIO::ERR_ACCESS_DENIED, url.toDisplayString());
+@@ -145,7 +145,7 @@ WorkerResult SMBWorker::open(const QUrl &kurl, QIODevice::OpenMode mode)
+     // to cache credentials this results in failure to open the file... should do the auth dance from browse here
+ 
+     // Stat
+-    errNum = cache_stat(m_openUrl, &st);
++    errNum = statWithAuthRetry(m_openUrl, &st);
+     if (errNum != 0) {
+         if (errNum == EACCES) {
+             return WorkerResult::fail(KIO::ERR_ACCESS_DENIED, m_openUrl.toDisplayString());
+@@ -301,7 +301,7 @@ WorkerResult SMBWorker::put(const QUrl &kurl, int permissions, KIO::JobFlags fla
+ 
+     qCDebug(KIO_SMB_LOG) << kurl << flags;
+ 
+-    errNum = cache_stat(m_current_url, &st);
++    errNum = statWithAuthRetry(m_current_url, &st);
+     exists = (errNum == 0);
+     if (exists && !(flags & KIO::Overwrite) && !(flags & KIO::Resume)) {
+         if (S_ISDIR(st.st_mode)) {
+diff --git a/smb/smbauthenticator.cpp b/smb/smbauthenticator.cpp
+index 3147a8e..8adb5e0 100644
+--- a/smb/smbauthenticator.cpp
++++ b/smb/smbauthenticator.cpp
+@@ -10,6 +10,7 @@
+ #include <KConfig>
+ #include <KConfigGroup>
+ #include <KIO/AuthInfo>
++#include <KJob>
+ #include <KLocalizedString>
+ #include <QTextCodec>
+ 
+@@ -91,17 +92,43 @@ void SMBAuthenticator::auth(SMBCCTX *context, const char *server, const char *sh
+ 
+     qCDebug(KIO_SMB_LOG) << "libsmb-auth-callback URL:" << info.url;
+ 
+-    // NOTE: By suggestion from upstream we do not default to any amount of
+-    //   anonymous/guest logins as it's not safe to do in many environments:
+-    //   https://bugzilla.samba.org/show_bug.cgi?id=14326
++    const QString authKey = s_server + QLatin1Char('/') + s_share;
++    bool haveCredentials = false;
+ 
+     if (m_frontend.checkCachedAuthentication(info)) {
+         qCDebug(KIO_SMB_LOG) << "got password through cache" << info.username;
++        haveCredentials = true;
+     } else if (!m_defaultUser.isEmpty()) {
+         // user defined a default username/password in kcontrol; try this
+         info.username = m_defaultUser;
+         info.password = m_defaultPassword;
+         qCDebug(KIO_SMB_LOG) << "trying defaults for user" << info.username;
++        haveCredentials = true;
++    }
++
++    // Nothing stored: try exactly one anonymous session per server+share.
++    // Upstream avoids guest logins (samba bz#14326), but a share that is open to
++    // guests is then unreachable, and offering the local account name instead
++    // makes a server that has never heard of that name answer ENOENT, which the
++    // user sees as "the file or folder does not exist".
++    // A share that does require a login answers EACCES; SMBWorker then asks for
++    // credentials through checkPassword() and retries the operation.
++    if (!haveCredentials && !m_anonymousTried.contains(authKey)) {
++        m_anonymousTried.insert(authKey);
++        qCDebug(KIO_SMB_LOG) << "no stored credentials, trying one anonymous session for" << authKey;
++        username[0] = '\0';
++        password[0] = '\0';
++        // smbc_set_credentials() is not part of the public API; an empty user plus
++        // the library's own anonymous login is what `smbclient -N` does.
++        smbc_setWorkgroup(context, workgroup);
++        smbc_setUser(context, "");
++        smbc_setOptionNoAutoAnonymousLogin(context, 0);
++        return;
++    }
++
++    if (!haveCredentials) {
++        info.username.clear();
++        info.password.clear();
+     }
+ 
+     // Make sure it'll be safe to cast to size_t (unsigned)
+@@ -109,7 +136,9 @@ void SMBAuthenticator::auth(SMBCCTX *context, const char *server, const char *sh
+     Q_ASSERT(pwmaxlen > 0);
+ 
+     strncpy(username, info.username.toUtf8(), static_cast<size_t>(unmaxlen - 1));
++    username[unmaxlen - 1] = '\0';
+     strncpy(password, info.password.toUtf8(), static_cast<size_t>(pwmaxlen - 1));
++    password[pwmaxlen - 1] = '\0';
+ 
+     smbc_set_credentials_with_fallback(context, workgroup, username, password);
+ }
+diff --git a/smb/smbauthenticator.h b/smb/smbauthenticator.h
+index fa63580..f2c9727 100644
+--- a/smb/smbauthenticator.h
++++ b/smb/smbauthenticator.h
+@@ -7,6 +7,7 @@
+ 
+ #include "smbcontext.h"
+ 
++#include <QSet>
+ #include <QString>
+ 
+ namespace KIO {
+@@ -50,5 +51,9 @@ private:
+     QString m_defaultEncoding;
+     QString m_defaultWorkgroup = QStringLiteral("WORKGROUP"); // overwritten with value from smbc
+ 
++    // Server/share pairs for which an anonymous session was already attempted,
++    // so a share that needs a login can never turn into an endless retry loop.
++    QSet<QString> m_anonymousTried;
++
+     Q_DISABLE_COPY(SMBAuthenticator)
+ };

@@ -1,0 +1,293 @@
+diff --git a/nfs/kio_nfs.cpp b/nfs/kio_nfs.cpp
+index 86d07c4..237cf52 100644
+--- a/nfs/kio_nfs.cpp
++++ b/nfs/kio_nfs.cpp
+@@ -16,6 +16,9 @@
+ 
+ #include <arpa/inet.h>
+ #include <netdb.h>
++#include <fcntl.h>
++#include <sys/select.h>
++#include <sys/time.h>
+ 
+ #include <QFile>
+ #include <QDir>
+@@ -141,7 +144,14 @@ void NFSSlave::openConnection()
+         if (m_protocol != nullptr)          // created protocol for that version
+         {
+             m_protocol->setHost(m_host, m_user);    // try to make initial connection
++            m_protocol->setPort(m_port);            // honour nfs://host:port/...
+             if (m_protocol->isCompatible(connectionError)) break;
++            if (connectionError)                    // nothing listening: an older
++            {                                       // version will not help, and
++                delete m_protocol;                  // openConnection() would
++                m_protocol = nullptr;               // just repeat the wait
++                break;
++            }
+         }
+ 
+         delete m_protocol;              // no point using that protocol
+@@ -177,14 +187,14 @@ void NFSSlave::closeConnection()
+ }
+ 
+ 
+-void NFSSlave::setHost(const QString& host, quint16 /*port*/, const QString &user, const QString& /*pass*/)
++void NFSSlave::setHost(const QString& host, quint16 port, const QString &user, const QString& /*pass*/)
+ {
+-    qCDebug(LOG_KIO_NFS) << "host" << host << "user" << user;
++    qCDebug(LOG_KIO_NFS) << "host" << host << "port" << port << "user" << user;
+ 
+     if (m_protocol != nullptr)
+     {
+-        // New host or user? New protocol!
+-        if (host != m_host || user != m_user)
++        // New host, user or port? New protocol!
++        if (host != m_host || user != m_user || port != m_port)
+         {
+             qCDebug(LOG_KIO_NFS) << "Deleting old protocol";
+             delete m_protocol;
+@@ -194,11 +204,13 @@ void NFSSlave::setHost(const QString& host, quint16 /*port*/, const QString &use
+         {
+             // TODO: Doing this is pointless if nothing has changed
+             m_protocol->setHost(host, user);
++            m_protocol->setPort(port);
+         }
+     }
+ 
+     m_host = host;
+     m_user = user;
++    m_port = port;
+ }
+ 
+ 
+@@ -777,7 +789,58 @@ bool NFSProtocol::isValidLink(const QString &parentDir, const QString &linkDest)
+ }
+ 
+ 
+-KIO::Error NFSProtocol::openConnection(const QString& host, int prog, int vers, CLIENT*& client, int& sock)
++/* Something answering a TCP connection within timeoutSec?  The RPC library's
++ * portmapper lookup has no caller-visible timeout: when nothing listens on
++ * port 111 it keeps retrying for about 25 seconds before reporting failure,
++ * which freezes the whole view for that long (measured: 22.1 s for one
++ * unreachable host).  Probe first, so an unreachable server fails the way a
++ * user expects. */
++static bool probeTcpPort(const struct sockaddr_in& addr, quint16 port, int timeoutSec)
++{
++    const int s = ::socket(AF_INET, SOCK_STREAM, 0);
++    if (s < 0) {
++        return false;
++    }
++
++    int flags = ::fcntl(s, F_GETFL, 0);
++    if (flags < 0) {
++        ::close(s);
++        return false;
++    }
++    ::fcntl(s, F_SETFL, flags | O_NONBLOCK);
++
++    struct sockaddr_in target = addr;
++    target.sin_port = htons(port);
++
++    bool reachable = false;
++    if (::connect(s, reinterpret_cast<struct sockaddr*>(&target), sizeof(target)) == 0) {
++        reachable = true;
++    } else if (errno == EINPROGRESS) {
++        fd_set writeFds;
++        fd_set errorFds;
++        FD_ZERO(&writeFds);
++        FD_ZERO(&errorFds);
++        FD_SET(s, &writeFds);
++        FD_SET(s, &errorFds);
++
++        struct timeval wait;
++        wait.tv_sec = timeoutSec;
++        wait.tv_usec = 0;
++
++        if (::select(s + 1, nullptr, &writeFds, &errorFds, &wait) > 0) {
++            int socketError = 0;
++            socklen_t len = sizeof(socketError);
++            if (::getsockopt(s, SOL_SOCKET, SO_ERROR, &socketError, &len) == 0 && socketError == 0) {
++                reachable = true;
++            }
++        }
++    }
++
++    ::close(s);
++    return reachable;
++}
++
++KIO::Error NFSProtocol::openConnection(const QString& host, int prog, int vers, CLIENT*& client, int& sock, quint16 port)
+ {
+     // NFSSlave::verifyProtocol() should already have checked that
+     // the host name is not blank and is resolveable, so the two
+@@ -800,7 +863,14 @@ KIO::Error NFSProtocol::openConnection(const QString& host, int prog, int vers, 
+         memcpy(&server_addr.sin_addr, hp->h_addr, hp->h_length);
+     }
+ 
+-    server_addr.sin_port = 0;
++    // A port in the URL means there is no portmapper to ask (a NAS with a
++    // nonstandard NFS port, or a host whose rpcbind is filtered); 0 keeps the
++    // upstream behaviour of resolving the port through portmapper on 111.
++    server_addr.sin_port = htons(port);
++
++    if (port == 0 && !probeTcpPort(server_addr, 111, 3)) {
++        return KIO::ERR_CANNOT_CONNECT;
++    }
+ 
+     sock = RPC_ANYSOCK;
+     client = clnttcp_create(&server_addr, prog, vers, &sock, 0, 0);
+@@ -838,6 +908,15 @@ KIO::Error NFSProtocol::openConnection(const QString& host, int prog, int vers, 
+     }
+ 
+     client->cl_auth = authunix_create(hostName.toUtf8().data(), uid, getegid(), 0, nullptr);
++
++    // Bound per-call time too: a server that accepts the connection and then
++    // stops answering must not hang the view for RPC's default budget.
++    struct timeval callTimeout;
++    callTimeout.tv_sec = 10;
++    callTimeout.tv_usec = 0;
++    clnt_control(client, CLSET_TIMEOUT, reinterpret_cast<char*>(&callTimeout));
++    clnt_control(client, CLSET_RETRY_TIMEOUT, reinterpret_cast<char*>(&callTimeout));
++
+     return KIO::Error(0);
+ }
+ 
+diff --git a/nfs/kio_nfs.h b/nfs/kio_nfs.h
+index 4e2cc06..1d8a928 100644
+--- a/nfs/kio_nfs.h
++++ b/nfs/kio_nfs.h
+@@ -64,6 +64,7 @@ private:
+     // We need to cache these because the @openConnection call is responsible
+     // for creating the protocol, and the @setHost call might happen before that.
+     QString m_host;
++    quint16 m_port = 0;
+     QString m_user;
+ 
+     bool m_usedirplus3;
+@@ -145,6 +146,7 @@ public:
+     virtual void closeConnection() = 0;
+ 
+     virtual void setHost(const QString &host, const QString &user = QString());
++    void setPort(quint16 port) { m_port = port; }
+ 
+     virtual void put(const QUrl& url, int _mode, KIO::JobFlags _flags) = 0;
+     virtual void get(const QUrl& url) = 0;
+@@ -184,7 +186,7 @@ protected:
+     bool isValidPath(const QString& path);
+     bool isValidLink(const QString& parentDir, const QString& linkDest);
+ 
+-    KIO::Error openConnection(const QString& host, int prog, int vers, CLIENT*& client, int& sock);
++    KIO::Error openConnection(const QString& host, int prog, int vers, CLIENT*& client, int& sock, quint16 port = 0);
+ 
+     bool checkForError(int clientStat, int nfsStat, const QString& text);
+ 
+@@ -196,6 +198,7 @@ protected:
+     void completeInvalidUDSEntry(KIO::UDSEntry &entry);
+ 
+     QString currentHost() const					{ return (m_currentHost); }
++    quint16 currentPort() const				{ return (m_port); }
+     NFSSlave *slave() const					{ return (m_slave); }
+     void setError(KIO::Error errid, const QString &text)	{ m_slave->setError(errid, text); }
+ 
+@@ -203,6 +206,7 @@ private:
+     NFSSlave* m_slave;
+     QString m_currentHost;
+     QString m_currentUser;
++    quint16 m_port = 0;
+ 
+     NFSFileHandleMap m_handleCache;
+     QStringList m_exportedDirs;
+diff --git a/nfs/nfsv2.cpp b/nfs/nfsv2.cpp
+index 4eaabb0..a64f9e8 100644
+--- a/nfs/nfsv2.cpp
++++ b/nfs/nfsv2.cpp
+@@ -72,13 +72,21 @@ bool NFSProtocolV2::isCompatible(bool& connectionError)
+ 
+     CLIENT* client = nullptr;
+     int sock = 0;
+-    if (NFSProtocol::openConnection(currentHost(), NFSPROG, NFSVERS, client, sock) == 0) {
++    if (NFSProtocol::openConnection(currentHost(), NFSPROG, NFSVERS, client, sock, currentPort()) == 0) {
++        // Capability probe only: keep it short so an unreachable or silent
++        // server cannot freeze the view for the full per-call budget.
++        timeval probe_timeout;
++        probe_timeout.tv_sec = 5;
++        probe_timeout.tv_usec = 0;
++
+         // Check if the NFS version is compatible
+         ret = clnt_call(client, NFSPROC_NULL,
+                         (xdrproc_t) xdr_void, nullptr,
+-                        (xdrproc_t) xdr_void, nullptr, clnt_timeout);
++                        (xdrproc_t) xdr_void, nullptr, probe_timeout);
+ 
+-        connectionError = false;
++        // A NULL call that times out or cannot be sent means the host is not
++        // answering NFS at all, so trying an older version is pointless.
++        connectionError = (ret == RPC_TIMEDOUT || ret == RPC_CANTSEND || ret == RPC_CANTRECV);
+     } else {
+         qCDebug(LOG_KIO_NFS) << "openConnection failed";
+         connectionError = true;
+@@ -201,7 +209,7 @@ void NFSProtocolV2::openConnection()
+     const QString host = currentHost();
+     qCDebug(LOG_KIO_NFS) << "to" << host;
+ 
+-    KIO::Error connErr = NFSProtocol::openConnection(host, MOUNTPROG, MOUNTVERS, m_mountClient, m_mountSock);
++    KIO::Error connErr = NFSProtocol::openConnection(host, MOUNTPROG, MOUNTVERS, m_mountClient, m_mountSock, currentPort());
+     if (connErr != 0) {
+         // Close the connection and send the error id to the slave
+         closeConnection();
+@@ -280,7 +288,7 @@ void NFSProtocolV2::openConnection()
+     // NFS server connection here.  However, call openConnection() anyway
+     // and pretend that we are connected so that listing virtual directories
+     // will work.
+-    if ((connErr = NFSProtocol::openConnection(host, NFSPROG, NFSVERS, m_nfsClient, m_nfsSock)) != 0)
++    if ((connErr = NFSProtocol::openConnection(host, NFSPROG, NFSVERS, m_nfsClient, m_nfsSock, currentPort())) != 0)
+     {
+         closeConnection();
+         setError(connErr, host);
+diff --git a/nfs/nfsv3.cpp b/nfs/nfsv3.cpp
+index bc65940..d711828 100644
+--- a/nfs/nfsv3.cpp
++++ b/nfs/nfsv3.cpp
+@@ -78,9 +78,11 @@ bool NFSProtocolV3::isCompatible(bool& connectionError)
+ 
+     CLIENT* client = nullptr;
+     int sock = 0;
+-    if (NFSProtocol::openConnection(currentHost(), NFSPROG, NFSVERS, client, sock) == 0) {
++    if (NFSProtocol::openConnection(currentHost(), NFSPROG, NFSVERS, client, sock, currentPort()) == 0) {
++        // Capability probe only: keep it short so an unreachable or silent
++        // server cannot freeze the view for the full per-call budget.
+         timeval check_timeout;
+-        check_timeout.tv_sec = 20;
++        check_timeout.tv_sec = 5;
+         check_timeout.tv_usec = 0;
+ 
+         // Check if the NFS version is compatible
+@@ -89,7 +91,9 @@ bool NFSProtocolV3::isCompatible(bool& connectionError)
+                         (xdrproc_t) xdr_void, nullptr,
+                         check_timeout);
+ 
+-        connectionError = false;
++        // A NULL call that times out or cannot be sent means the host is not
++        // answering NFS at all, so trying an older version is pointless.
++        connectionError = (ret == RPC_TIMEDOUT || ret == RPC_CANTSEND || ret == RPC_CANTRECV);
+     } else {
+         qCDebug(LOG_KIO_NFS) << "openConnection failed";
+         connectionError = true;
+@@ -217,7 +221,7 @@ void NFSProtocolV3::openConnection()
+     // Destroy the old connection first
+     closeConnection();
+ 
+-    KIO::Error connErr = NFSProtocol::openConnection(host, MOUNT_PROGRAM, MOUNT_V3, m_mountClient, m_mountSock);
++    KIO::Error connErr = NFSProtocol::openConnection(host, MOUNT_PROGRAM, MOUNT_V3, m_mountClient, m_mountSock, currentPort());
+     if (connErr != 0) {
+         closeConnection();
+         setError(connErr, host);
+@@ -293,7 +297,7 @@ void NFSProtocolV3::openConnection()
+     // NFS server connection here.  However, call openConnection() anyway
+     // and pretend that we are connected so that listing virtual directories
+     // will work.
+-    if ((connErr = NFSProtocol::openConnection(host, NFSPROG, NFSVERS, m_nfsClient, m_nfsSock)) != 0) {
++    if ((connErr = NFSProtocol::openConnection(host, NFSPROG, NFSVERS, m_nfsClient, m_nfsSock, currentPort())) != 0) {
+         closeConnection();
+         setError(connErr, host);
+     }

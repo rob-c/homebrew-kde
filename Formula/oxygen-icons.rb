@@ -29,14 +29,12 @@ class OxygenIcons < Formula
     # Same layout as upstream: base/<size>/<context>/<icon>.png, so the paths in
     # index.theme ("base/16x16/places") resolve.
     ICON_DIRS.each do |size|
-      (target/"base").install Dir["#{size}/*"]
+      (target/"base").install size
     end
     # The high-DPI variants are not part of upstream's install set; Qt picks the
     # next larger PNG for a @2x request, so they are only a nice-to-have.
     %w[64x64@2x 128x128@2x].each do |size|
-      next unless File.directory?(size)
-
-      (target/"base").install Dir["#{size}/*"]
+      (target/"base").install size if File.directory?(size)
     end
     target.install "index.theme"
   end

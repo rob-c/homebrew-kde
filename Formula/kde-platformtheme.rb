@@ -6,7 +6,7 @@ class KdePlatformtheme < Formula
 
   depends_on "cmake" => :build
   depends_on "ninja" => :build
-  depends_on "kde-mac/kde/kf5-configwidgets"
+  depends_on "kde-mac/kde/kf5-kconfigwidgets"
   depends_on "qt@5"
 
   def install

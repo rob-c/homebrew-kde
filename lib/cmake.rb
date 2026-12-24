@@ -37,6 +37,10 @@ def kde_app_environment
     "QT_PLUGIN_PATH"             => "#{qtpp}:#{HOMEBREW_PREFIX}/lib/qt5/plugins",
     "QT_STYLE_OVERRIDE"          => "kdestyle",
     "XDG_DATA_DIRS"              => "#{HOMEBREW_PREFIX}/share",
+    # The prefix holds the system-wide KDE configuration (menus/, *.rc defaults,
+    # the konsolerc below). macOS has no /etc/xdg in Qt's default search path, so
+    # without this every KDE application starts from compiled-in defaults only.
+    "XDG_CONFIG_DIRS"            => "#{HOMEBREW_PREFIX}/etc/xdg",
     "DYLD_FALLBACK_LIBRARY_PATH" => "#{HOMEBREW_PREFIX}/lib",
     "DBUS_SESSION_BUS_ADDRESS"   => "unix:path=#{HOMEBREW_PREFIX}/var/run/dbus/session-bus-socket",
   }

@@ -38,6 +38,81 @@ class Konsole < Formula
     mkdir_p parts
     ln_sf lib/"qt5/plugins/konsolepart.so", parts/"konsolepart.so"
 
+    (share/"konsole/MacOS.profile").write <<~PROFILE
+      [General]
+      Name=macOS
+      Parent=FALLBACK/
+      Command=#{ENV["SHELL"] || "/bin/zsh"} -l
+      Environment=TERM=xterm-256color,COLORTERM=truecolor
+      TerminalColumns=120
+      TerminalRows=32
+      LocalTabTitleFormat=%n : %d
+      RemoteTabTitleFormat=%u : %H
+      ShowTerminalSizeHint=false
+      DimWhenInactive=true
+
+      [Appearance]
+      ColorScheme=Breeze
+      Font=Menlo,13,-1,5,50,0,0,0,0,0
+      AntiAliasFonts=true
+      BoldIntense=true
+      LineSpacing=0
+
+      [Keyboard]
+      KeyBindings=macos
+
+      [Scrolling]
+      HistoryMode=1
+      HistorySize=50000
+      ScrollBarPosition=1
+      ReflowLines=true
+
+      [Interaction Options]
+      AutoCopySelectedText=false
+      CtrlRequiredForDrag=false
+      UnderlineFilesEnabled=true
+      MouseWheelZoomEnabled=true
+
+      [Terminal Features]
+      BlinkingCursorEnabled=true
+      BellMode=2
+      UrlHintsModifiers=0
+    PROFILE
+
+    # Konsole upstream ships data/konsolerc with "MenuBar=Disabled" and installs
+    # it into KDE_INSTALL_CONFDIR, so every user on this platform got a terminal
+    # with no menu bar at all - including the native macOS one. The system-wide
+    # file here replaces it: menu bar shown, the macOS profile as the default,
+    # and Command-key shortcuts. A user's own ~/Library/Preferences/konsolerc
+    # still wins where it sets the same key.
+    (etc/"xdg/konsolerc").write <<~KONSOLERC
+      [Desktop Entry]
+      DefaultProfile=MacOS.profile
+
+      [MainWindow]
+      MenuBar=Enabled
+
+      [Shortcuts]
+      new-tab=Meta+T
+      new-window=Meta+N
+      tab-close=Meta+W
+      close-window=Meta+Shift+W
+      edit_copy=Meta+C
+      edit_paste=Meta+V
+      edit_find=Meta+F
+      clear-history-and-reset=Meta+K
+      enlarge-font=Meta+=
+      shrink-font=Meta+-
+      reset-font-size=Meta+0
+      next-tab=Meta+Shift+Right
+      previous-tab=Meta+Shift+Left
+      next-view=Meta+Right
+      previous-view=Meta+Left
+      split-view-left-right=Meta+D
+      fullscreen=Meta+Ctrl+F
+      preferences=Meta+,
+    KONSOLERC
+
     # Konsole reads its icon theme from an icontheme.rcc next to its colour
     # schemes. Done inside the keg (instead of post_install, which recent
     # Homebrew runs in a context that fails to create it in the shared prefix)

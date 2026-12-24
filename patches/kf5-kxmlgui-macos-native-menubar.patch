@@ -1,0 +1,34 @@
+--- a/src/kmainwindow.cpp
++++ b/src/kmainwindow.cpp
+@@ -651,10 +651,16 @@
+ 
+     QMenuBar *mb = internalMenuBar(this);
+     if (mb) {
+-        if (!cg.hasDefault("MenuBar") && !mb->isHidden()) {
++        // macOS: with a native menu bar the QMenuBar widget is never part of the
++        // window, so isHidden() is true even while the menu is on screen. Saving
++        // "Disabled" from that made the next start hide the menu bar - the
++        // system-wide one included - and nothing ever corrected it, because the
++        // same wrong state was written on every exit.
++        const bool menuBarHidden = mb->isHidden() && !mb->isNativeMenuBar();
++        if (!cg.hasDefault("MenuBar") && !menuBarHidden) {
+             cg.revertToDefault("MenuBar");
+         } else {
+-            cg.writeEntry("MenuBar", mb->isHidden() ? "Disabled" : "Enabled");
++            cg.writeEntry("MenuBar", menuBarHidden ? "Disabled" : "Enabled");
+         }
+     }
+ 
+@@ -765,8 +771,10 @@
+ 
+     QMenuBar *mb = internalMenuBar(this);
+     if (mb) {
+-        QString entry = cg.readEntry("MenuBar", "Enabled");
+-        mb->setVisible(entry != QLatin1String("Disabled"));
++        const QString entry = cg.readEntry("MenuBar", "Enabled");
++        // A native menu bar stays usable no matter what an earlier version
++        // recorded, so a stale "Disabled" cannot lock the menus away on macOS.
++        mb->setVisible(mb->isNativeMenuBar() || entry != QLatin1String("Disabled"));
+     }
+ 
+     if (!autoSaveSettings() || cg.name() == autoSaveGroup()) { // TODO should be cg == d->autoSaveGroup, to compare both kconfig and group name

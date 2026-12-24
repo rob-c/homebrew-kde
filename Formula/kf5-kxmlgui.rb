@@ -17,6 +17,17 @@ class Kf5Kxmlgui < Formula
   depends_on "kde-mac/kde/kf5-ktextwidgets"
   depends_on "qt@5"
 
+  # macOS: KMainWindow::saveMainWindowSettings() stores MenuBar=Disabled whenever
+  # the QMenuBar widget is hidden, and with a native menu bar it always is - the
+  # menu lives in the system menu bar, not in the window. Every KDE app therefore
+  # recorded "no menu bar" on exit and hid the whole menu on the next start.
+  # Report a native menu bar as enabled on save, and ignore a stale "Disabled" on
+  # load.
+  patch do
+    url "https://raw.githubusercontent.com/rob-c/homebrew-kde/PLACEHOLDER_SHA/patches/kf5-kxmlgui-macos-native-menubar.patch"
+    sha256 "40453a4e3993d378f1e8b0cca2b067c19c56c1fd9141b4ff544edceacf7fd298"
+  end
+
   def install
     # https://bugs.kde.org/show_bug.cgi?id=446492
     system "cmake", "-D BUILD_QCH=OFF", *kde_cmake_args

@@ -22,6 +22,7 @@
  * still look like Dolphin on Kubuntu; Fusion is the fallback.
  */
 #include <QApplication>
+#include <QDebug>
 #include <QDir>
 #include <QIcon>
 #include <QPalette>
@@ -31,6 +32,7 @@
 #include <QTimer>
 #include <QStyleFactory>
 #include <QStylePlugin>
+#include <QWidget>
 #include <KColorScheme>
 #include <KConfigGroup>
 #include <KSharedConfig>
@@ -150,6 +152,23 @@ public:
                 QApplication::setPalette(palette, className);
             }
         });
+    }
+
+    //! Debug aid: KDESTYLE_DEBUG=1 prints the palette every widget is polished
+    //! with, which is how a palette that still comes from the cocoa theme shows
+    //! up (the class name is the interesting part).
+    void polish(QWidget *widget) override
+    {
+        QProxyStyle::polish(widget);
+        if (qEnvironmentVariableIsSet("KDESTYLE_DEBUG")) {
+            const QPalette p = widget->palette();
+            qInfo("kdestyle polish %-28s text %s wintext %s base %s resolve %d",
+                  widget->metaObject()->className(),
+                  qPrintable(p.color(QPalette::Text).name()),
+                  qPrintable(p.color(QPalette::WindowText).name()),
+                  qPrintable(p.color(QPalette::Base).name()),
+                  int(p.resolve()));
+        }
     }
 
     QPalette standardPalette() const override

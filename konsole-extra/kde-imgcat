@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Print images inline in Konsole, the way iTerm2 does.
+
+Konsole implements the iTerm2 inline image protocol (OSC 1337 ; File=...), so the
+escape sequence here is the same one iTerm2's own imgcat shell script emits: base64
+payload in the parameters, terminated by BEL. Everything after the leading path
+argument is optional.
+
+    kde-imgcat screenshot.png
+    kde-imgcat -w 40 photo.jpg          # 40 character cells wide
+    kde-imgcat -w 60% diagram.svg       # 60% of the terminal width
+    kde-imgcat --no-aspect art.png      # stretch instead of preserving shape
+    cat image.png | kde-imgcat -        # read the bytes from stdin
+
+Heights work the same way (character cells, or a percentage of the window). If
+both width and height are given the image is fitted into that box when the aspect
+ratio is preserved.
+"""
+
+import argparse
+import base64
+import mimetypes
+import os
+import sys
+
+OSC = "\x1b]1337;File="
+BEL = "\a"
+
+# iTerm2 and Konsole both sniff the payload, but a correct name keeps the terminal
+# tooltips and "Open with" honest, so use the real one whenever there is one.
+DEFAULT_NAME = "inline.png"
+
+
+def image_name(path):
+    if path == "-":
+        return DEFAULT_NAME
+    return os.path.basename(path) or DEFAULT_NAME
+
+
+def read_bytes(path):
+    if path == "-":
+        return sys.stdin.buffer.read()
+    with open(path, "rb") as handle:
+        return handle.read()
+
+
+def guess_extension(data, path):
+    if path != "-":
+        guess, _ = mimetypes.guess_type(path)
+        if guess and guess.startswith("image/"):
+            return ""
+    # Magic numbers for the three formats Konsole/QtImage can always decode.
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if data.startswith(b"GIF8"):
+        return ".gif"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return ".webp"
+    return ""
+
+
+def build_sequence(data, name, width, height, keep_aspect, move_cursor):
+    encoded_name = base64.b64encode(name.encode("utf-8")).decode("ascii")
+    params = ["name=" + encoded_name, "size=%d" % len(data), "inline=1"]
+    if width is not None:
+        params.append("width=%s" % width)
+    if height is not None:
+        params.append("height=%s" % height)
+    if not keep_aspect:
+        params.append("preserveAspectRatio=0")
+    if not move_cursor:
+        params.append("doNotMoveCursor=1")
+
+    payload = base64.b64encode(data).decode("ascii")
+    return OSC + ";".join(params) + ":" + payload + BEL
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(
+        prog="kde-imgcat",
+        description="Display an image inline in Konsole (iTerm2 file protocol).",
+    )
+    parser.add_argument("images", nargs="+", metavar="IMAGE",
+                        help="image file, or - to read one from standard input")
+    parser.add_argument("-w", "--width", metavar="N|N%",
+                        help="width in character cells, or a percentage of the window")
+    parser.add_argument("-H", "--height", metavar="N|N%",
+                        help="height in character cells, or a percentage of the window")
+    parser.add_argument("-n", "--name", help="file name to report to the terminal")
+    parser.add_argument("--no-aspect", action="store_true",
+                        help="stretch instead of preserving the aspect ratio")
+    parser.add_argument("--no-move-cursor", action="store_true",
+                        help="leave the cursor where it is, so images can be layered")
+    args = parser.parse_args(argv)
+
+    if not sys.stdout.isatty():
+        # Redirected output would spray base64 into a file. Say so rather than
+        # silently writing megabytes of noise.
+        print("kde-imgcat: standard output is not a terminal", file=sys.stderr)
+        return 1
+
+    for path in args.images:
+        try:
+            data = read_bytes(path)
+        except OSError as error:
+            print("kde-imgcat: %s" % error, file=sys.stderr)
+            return 1
+        if not data:
+            print("kde-imgcat: %s is empty" % path, file=sys.stderr)
+            return 1
+
+        name = args.name or (image_name(path) + guess_extension(data, path))
+        sys.stdout.write(build_sequence(data, name, args.width, args.height,
+                                        not args.no_aspect, not args.no_move_cursor))
+        sys.stdout.flush()
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

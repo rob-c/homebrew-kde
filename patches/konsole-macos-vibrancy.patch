@@ -1,0 +1,245 @@
+diff -Naur --exclude=build konsrc/CMakeLists.txt kon-blur/CMakeLists.txt
+--- konsrc/CMakeLists.txt	2023-10-10 04:28:12
++++ kon-blur/CMakeLists.txt	2026-12-24 23:54:26
+@@ -21,6 +21,12 @@
+ # Release script will create bugzilla versions
+ project(konsole VERSION ${RELEASE_SERVICE_VERSION})
+ 
++if(APPLE)
++    # Objective-C++ for src/macosvibrancy.mm; the language has to be enabled in the
++    # top level directory, before any target that uses it.
++    enable_language(OBJCXX)
++endif()
++
+ find_package(ECM ${KF_MIN_VERSION} REQUIRED NO_MODULE)
+ set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} ${ECM_MODULE_PATH})
+ 
+diff -Naur --exclude=build konsrc/src/CMakeLists.txt kon-blur/src/CMakeLists.txt
+--- konsrc/src/CMakeLists.txt	2023-10-10 04:28:12
++++ kon-blur/src/CMakeLists.txt	2026-12-24 23:54:26
+@@ -299,7 +299,15 @@
+ 
+ install(TARGETS konsoleprivate ${KDE_INSTALL_TARGETS_DEFAULT_ARGS} LIBRARY NAMELINK_SKIP)
+ 
++if(APPLE)
++    # macosvibrancy.mm is Objective-C++: it talks to NSVisualEffectView, which is
++    # how a macOS window blurs what is behind it. KWindowEffects cannot do this.
++    set(konsoleapp_vibrancy_SRCS macosvibrancy.mm)
++    set_source_files_properties(macosvibrancy.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
++endif()
++
+ add_library(konsoleapp SHARED Application.cpp
++   ${konsoleapp_vibrancy_SRCS}
+    MainWindow.cpp
+    settings/ConfigurationDialog.cpp
+    settings/ConfigDialogButtonGroupManager.cpp
+@@ -316,6 +324,11 @@
+ generate_export_header(konsoleapp BASE_NAME konsoleapp)
+ 
+ target_compile_definitions(konsoleapp PRIVATE -DRELEASE_SERVICE_VERSION="${RELEASE_SERVICE_VERSION}")
++
++if(APPLE)
++    # NSVisualEffectView, NSWindow and NSColor come from AppKit.
++    target_link_libraries(konsoleapp PRIVATE "-framework AppKit")
++endif()
+ 
+ target_link_libraries(konsoleapp
+   konsoleprivate
+diff -Naur --exclude=build konsrc/src/MainWindow.cpp kon-blur/src/MainWindow.cpp
+--- konsrc/src/MainWindow.cpp	2023-10-10 04:28:12
++++ kon-blur/src/MainWindow.cpp	2026-12-24 23:54:20
+@@ -7,6 +7,9 @@
+ // Own
+ #include "MainWindow.h"
+ #include "AppColorSchemeChooser.h"
++#ifdef Q_OS_MACOS
++#include "macosvibrancy.h"
++#endif
+ 
+ // Qt
+ #include <QMenu>
+@@ -207,7 +210,16 @@
+         return;
+     }
+ 
++#ifdef Q_OS_MACOS
++    // On macOS the window has to be created with an alpha channel or the colour
++    // scheme's opacity is composited against black instead of against what is
++    // behind the window. Qt only honours this attribute before the platform
++    // window exists, so it has to be set here, in the constructor, for every
++    // window - an opaque colour scheme simply paints over the whole area.
++    bool useTranslucency = true;
++#else
+     bool useTranslucency = WindowSystemInfo::compositingActive();
++#endif
+ 
+     setAttribute(Qt::WA_TranslucentBackground, useTranslucency);
+     setAttribute(Qt::WA_NoSystemBackground, false);
+@@ -1048,6 +1060,11 @@
+     _blurEnabled = blur;
+ 
+     if (!_pluggedController->isKonsolePart()) {
++#ifdef Q_OS_MACOS
++        // KWindowEffects has no macOS backend, so this used to be where the blur
++        // request died. Give the window a real NSVisualEffectView instead.
++        MacOSVibrancy::setEnabled(winId(), blur);
++#endif
+ #if KWINDOWSYSTEM_VERSION < QT_VERSION_CHECK(5, 82, 0)
+         KWindowEffects::enableBlurBehind(winId(), blur);
+ #else
+diff -Naur --exclude=build konsrc/src/macosvibrancy.h kon-blur/src/macosvibrancy.h
+--- konsrc/src/macosvibrancy.h	1970-01-01 01:00:00
++++ kon-blur/src/macosvibrancy.h	2026-12-24 23:54:47
+@@ -0,0 +1,37 @@
++/*
++    SPDX-FileCopyrightText: 2026 ENI <eni@local>
++
++    SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
++*/
++
++#ifndef MACOSVIBRANCY_H
++#define MACOSVIBRANCY_H
++
++#include <QtGui/qwindowdefs.h>
++
++namespace Konsole
++{
++/**
++ * Real background blur for a macOS window.
++ *
++ * KWindowEffects::enableBlurBehind() has no macOS backend - it is a no-op that
++ * logs "Blur effect couldn't be enabled." - so a translucent Konsole window on
++ * this platform shows the desktop through a flat sheet of colour. iTerm2 and
++ * Terminal.app instead put an NSVisualEffectView behind the content view, which
++ * is what actually blurs the wallpaper.
++ *
++ * @param windowId the id of the top level widget, i.e. QWidget::winId()
++ * @param enabled  true to insert the effect view, false to remove it
++ */
++namespace MacOSVibrancy
++{
++void setEnabled(WId windowId, bool enabled);
++
++/**
++ * Report the size of a character cell to any process that asked.
++ * Kept here so the Objective-C++ stays in one translation unit.
++ */
++}
++}
++
++#endif // MACOSVIBRANCY_H
+diff -Naur --exclude=build konsrc/src/macosvibrancy.mm kon-blur/src/macosvibrancy.mm
+--- konsrc/src/macosvibrancy.mm	1970-01-01 01:00:00
++++ kon-blur/src/macosvibrancy.mm	2026-12-24 23:54:47
+@@ -0,0 +1,82 @@
++/*
++    SPDX-FileCopyrightText: 2026 ENI <eni@local>
++
++    SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
++*/
++
++#include "macosvibrancy.h"
++
++#import <AppKit/AppKit.h>
++
++// The identifier lets a second call find the view it inserted last time instead
++// of stacking another one on top of it, which is what happens when the user
++// toggles the setting back and forth in the profile dialog.
++static NSString *const kKonsoleVibrancyIdentifier = @"org.kde.konsole.vibrancy";
++
++namespace Konsole
++{
++namespace MacOSVibrancy
++{
++void setEnabled(WId windowId, bool enabled)
++{
++    if (windowId == 0) {
++        return;
++    }
++
++    NSView *qtView = (__bridge NSView *)reinterpret_cast<void *>(windowId);
++    NSWindow *window = [qtView window];
++    if (window == nil) {
++        return;
++    }
++
++    // Qt draws every widget of a window into one NSView, which is the window's
++    // content view. A sibling of that view lives in the theme frame, i.e. below
++    // the content and above the wallpaper - exactly the slot iTerm2 uses.
++    NSView *containerView = [qtView superview];
++    if (containerView == nil) {
++        return;
++    }
++
++    NSVisualEffectView *effectView = nil;
++    for (NSView *view in [containerView subviews]) {
++        if ([[view identifier] isEqualToString:kKonsoleVibrancyIdentifier]) {
++            effectView = (NSVisualEffectView *)view;
++            break;
++        }
++    }
++
++    if (!enabled) {
++        if (effectView != nil) {
++            [effectView removeFromSuperview];
++        }
++        window.opaque = YES;
++        window.backgroundColor = [NSColor windowBackgroundColor];
++        return;
++    }
++
++    if (effectView == nil) {
++        effectView = [[NSVisualEffectView alloc] initWithFrame:[qtView frame]];
++        effectView.identifier = kKonsoleVibrancyIdentifier;
++        effectView.blendingMode = NSVisualEffectBlendingModeBehindWindow;
++        effectView.state = NSVisualEffectStateActive;
++        // Follow the window as it is resized or goes full screen.
++        effectView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
++        if (@available(macOS 10.14, *)) {
++            // The material iTerm2's "Blur" uses: the desktop behind the window,
++            // blurred, with the window's own colour laid over it.
++            effectView.material = NSVisualEffectMaterialUnderWindowBackground;
++        } else {
++            effectView.material = NSVisualEffectMaterialWindowBackground;
++        }
++        [containerView addSubview:effectView positioned:NSWindowBelow relativeTo:qtView];
++    }
++
++    [effectView setFrame:[qtView frame]];
++
++    // Without these two the window's own background colour hides the effect
++    // view completely.
++    window.opaque = NO;
++    window.backgroundColor = [NSColor clearColor];
++}
++}
++}
+diff -Naur --exclude=build konsrc/src/terminalDisplay/TerminalPainter.cpp kon-blur/src/terminalDisplay/TerminalPainter.cpp
+--- konsrc/src/terminalDisplay/TerminalPainter.cpp	2023-10-10 04:28:12
++++ kon-blur/src/terminalDisplay/TerminalPainter.cpp	2026-12-24 23:54:20
+@@ -551,11 +551,12 @@
+     if (useOpacitySetting && !m_parentDisplay->wallpaper()->isNull()
+         && m_parentDisplay->wallpaper()->draw(painter, rect, m_parentDisplay->terminalColor()->opacity(), backgroundColor)) {
+     } else if (qAlpha(m_parentDisplay->terminalColor()->blendColor()) < 0xff && useOpacitySetting) {
+-#if defined(Q_OS_MACOS)
+-        // TODO: On MacOS, using CompositionMode doesn't work. Altering the
+-        //       transparency in the color scheme alters the brightness.
+-        painter.fillRect(rect, backgroundColor);
+-#else
++        // The macOS special case that used to live here filled the rectangle with
++        // an opaque colour and threw the alpha away, because compositing a
++        // translucent colour onto a window that had no alpha channel turned the
++        // background to mud. MainWindow::updateUseTransparency() now creates
++        // every macOS window with an alpha channel, so the alpha does what it
++        // does everywhere else: through to the vibrancy view behind it.
+         QColor color(backgroundColor);
+         color.setAlpha(qAlpha(m_parentDisplay->terminalColor()->blendColor()));
+ 
+@@ -563,7 +564,6 @@
+         painter.setCompositionMode(QPainter::CompositionMode_Source);
+         painter.fillRect(rect, color);
+         painter.setCompositionMode(originalMode);
+-#endif
+     } else {
+         painter.fillRect(rect, backgroundColor);
+     }

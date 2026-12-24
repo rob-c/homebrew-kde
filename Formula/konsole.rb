@@ -7,6 +7,32 @@ class Konsole < Formula
   sha256 "51c48851ea2d7dd6959cdeb4d2b26f3c5b502f6e84d92c24ada2b93a46d1e9a0"
   head "https://invent.kde.org/utilities/konsole.git", branch: "master"
 
+  # Everything the two resources below are pulled from, so the URLs stay short.
+  repo_url = "https://raw.githubusercontent.com/rob-c/homebrew-kde/PLACEHOLDER_SHA"
+
+  # macOS: KWindowEffects::enableBlurBehind() has no backend here, so a profile
+  # with "Blur background" ticked got a translucent window with nothing blurred,
+  # and TerminalPainter threw the colour scheme's alpha away entirely. The patch
+  # gives the window a real NSVisualEffectView and lets the alpha through.
+  patch do
+    url "#{repo_url}/patches/konsole-macos-vibrancy.patch"
+    sha256 "f57dce23e630ba871c96155a4a06894fcc9fb36830561526e623818facc90f33"
+  end
+
+  # Breeze with 85% opacity and blur switched on: the look Kubuntu ships and the
+  # one iTerm2 users expect, ready to pick in Settings -> Edit Current Profile.
+  resource "BreezeBlurred" do
+    url "#{repo_url}/konsole-extra/BreezeBlurred.colorscheme"
+    sha256 "PLACEHOLDER_SCHEME_SHA"
+  end
+
+  # iTerm2-style inline images. Konsole already speaks the OSC 1337 file protocol;
+  # this is the sender, the same job iTerm2's imgcat does.
+  resource "kde-imgcat" do
+    url "#{repo_url}/konsole-extra/kde-imgcat"
+    sha256 "PLACEHOLDER_IMGCAT_SHA"
+  end
+
   depends_on "cmake" => [:build, :test]
   depends_on "extra-cmake-modules" => [:build, :test]
   depends_on "kde-mac/kde/kf5-kdoctools" => :build
@@ -52,7 +78,7 @@ class Konsole < Formula
       DimWhenInactive=true
 
       [Appearance]
-      ColorScheme=Breeze
+      ColorScheme=BreezeBlurred
       Font=Menlo,13,-1,5,50,0,0,0,0,0
       AntiAliasFonts=true
       BoldIntense=true
@@ -79,13 +105,25 @@ class Konsole < Formula
       UrlHintsModifiers=0
     PROFILE
 
+    (share/"konsole").mkpath
+    resource("BreezeBlurred").stage do
+      (share/"konsole").install "BreezeBlurred.colorscheme"
+    end
+    resource("kde-imgcat").stage do
+      bin.install "kde-imgcat"
+    end
+
     # Konsole upstream ships data/konsolerc with "MenuBar=Disabled" and installs
     # it into KDE_INSTALL_CONFDIR, so every user on this platform got a terminal
     # with no menu bar at all - including the native macOS one. The system-wide
     # file here replaces it: menu bar shown, the macOS profile as the default,
     # and Command-key shortcuts. A user's own ~/Library/Preferences/konsolerc
     # still wins where it sets the same key.
-    (etc/"xdg/konsolerc").write <<~KONSOLERC
+    # `etc` in a formula resolves to HOMEBREW_PREFIX/etc, and Homebrew refuses to
+    # write there during install ("Will not overwrite ..."). Write into the keg and
+    # let brew link it, which is what every other KDE application does.
+    (prefix/"etc/xdg").mkpath
+    (prefix/"etc/xdg/konsolerc").write <<~KONSOLERC
       [Desktop Entry]
       DefaultProfile=MacOS.profile
 

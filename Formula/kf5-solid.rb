@@ -17,6 +17,15 @@ class Kf5Solid < Formula
 
   depends_on "qt@5"
 
+  # macOS: the IOKit backend lists every mounted volume, including the synthetic
+  # APFS volumes (/System/Volumes/Preboot|Update|VM|xarts|iSCPreboot|Hardware)
+  # and the com.apple.os.update-* snapshot mounts. Dolphin then shows a dozen
+  # unusable "devices" in the Places panel. Keep only / and /Volumes/...
+  patch do
+    url "https://raw.githubusercontent.com/rob-c/homebrew-kde/main/patches/kf5-solid-iokit-volume-filter.patch"
+    sha256 "1216985a2041cc5279586ae3dbc465aca29fbb0cab5f67885398a2fe60c25f59"
+  end
+
   def install
     # args = kde_cmake_args
     # setTime_t function is deprecated since 5.8.

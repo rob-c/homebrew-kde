@@ -24,11 +24,36 @@ class Konsole < Formula
     system "cmake", "--build", "build"
     system "cmake", "--install", "build"
     prefix.install "build/install_manifest.txt"
-    # Extract Qt plugin path
+    # Everything a KDE app needs when it is started from Finder rather than a
+    # shell: the Qt plugin path, the KDE platform theme (kdeglobals palette +
+    # Breeze style), the XDG data root (without it Qt finds no MIME database and
+    # every file icon renders as a blank page on macOS), the Homebrew libs and
+    # the session bus. Finder launches inherit nothing, hence LSEnvironment.
     qtpp = `#{Formula["qt@5"].bin}/qtpaths --plugin-dir`.chomp
-    system "/usr/libexec/PlistBuddy",
-      "-c", "Add :LSEnvironment:QT_PLUGIN_PATH string \"#{qtpp}\:#{HOMEBREW_PREFIX}/lib/qt5/plugins\"",
-      "#{bin}/konsole.app/Contents/Info.plist"
+    env = {
+      "QT_PLUGIN_PATH"             => "#{qtpp}:#{HOMEBREW_PREFIX}/lib/qt5/plugins",
+      "QT_QPA_PLATFORMTHEME"       => "kde",
+      "XDG_DATA_DIRS"              => "#{HOMEBREW_PREFIX}/share",
+      "DYLD_FALLBACK_LIBRARY_PATH" => "#{HOMEBREW_PREFIX}/lib",
+      "DBUS_SESSION_BUS_ADDRESS"   => "unix:path=#{HOMEBREW_PREFIX}/var/run/dbus/session-bus-socket",
+    }
+    plist = "#{bin}/konsole.app/Contents/Info.plist"
+    env.each do |key, value|
+      quiet_system "/usr/libexec/PlistBuddy", "-c", "Delete :LSEnvironment:#{key}", plist
+      system "/usr/libexec/PlistBuddy", "-c", "Add :LSEnvironment:#{key} string #{value}", plist
+    end
+    # Editing Info.plist invalidates the bundle signature; re-sign so macOS keeps
+    # launching it (a stale signature gets the app SIGKILLed on launch).
+    system "codesign", "--force", "-s", "-", "#{bin}/konsole.app"
+    # Dolphin's F4 panel and the embedded terminal part both ask for
+    # KPluginFactory::loadFactory(KPluginMetaData("konsolepart")). Konsole
+    # installs that plugin at lib/qt5/plugins/konsolepart.so, which is *not* one
+    # of the directories KPluginMetaData searches for parts, so without this
+    # link Dolphin reports "Terminal cannot be shown because Konsole is not
+    # installed" even though Konsole is installed.
+    parts = lib/"qt5/plugins/kf5/parts"
+    mkdir_p parts
+    ln_sf lib/"qt5/plugins/konsolepart.so", parts/"konsolepart.so"
   end
 
   def post_install

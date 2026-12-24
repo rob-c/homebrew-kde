@@ -30,16 +30,41 @@ class Dolphin < Formula
     system "cmake", "--build", "build"
     system "cmake", "--install", "build"
     prefix.install "build/install_manifest.txt"
-    # Extract Qt plugin path
+    # Everything a KDE app needs when it is started from Finder rather than a
+    # shell: the Qt plugin path, the KDE platform theme (kdeglobals palette +
+    # Breeze style), the XDG data root (without it Qt finds no MIME database and
+    # every file icon renders as a blank page on macOS), the Homebrew libs and
+    # the session bus. Finder launches inherit nothing, hence LSEnvironment.
     qtpp = `#{Formula["qt@5"].bin}/qtpaths --plugin-dir`.chomp
-    system "/usr/libexec/PlistBuddy",
-      "-c", "Add :LSEnvironment:QT_PLUGIN_PATH string \"#{qtpp}\:#{HOMEBREW_PREFIX}/lib/qt5/plugins\"",
-      "#{bin}/dolphin.app/Contents/Info.plist"
+    env = {
+      "QT_PLUGIN_PATH"             => "#{qtpp}:#{HOMEBREW_PREFIX}/lib/qt5/plugins",
+      "QT_QPA_PLATFORMTHEME"       => "kde",
+      "XDG_DATA_DIRS"              => "#{HOMEBREW_PREFIX}/share",
+      "DYLD_FALLBACK_LIBRARY_PATH" => "#{HOMEBREW_PREFIX}/lib",
+      "DBUS_SESSION_BUS_ADDRESS"   => "unix:path=#{HOMEBREW_PREFIX}/var/run/dbus/session-bus-socket",
+    }
+    plist = "#{bin}/dolphin.app/Contents/Info.plist"
+    env.each do |key, value|
+      quiet_system "/usr/libexec/PlistBuddy", "-c", "Delete :LSEnvironment:#{key}", plist
+      system "/usr/libexec/PlistBuddy", "-c", "Add :LSEnvironment:#{key} string #{value}", plist
+    end
+    # Editing Info.plist invalidates the bundle signature; re-sign so macOS keeps
+    # launching it (a stale signature gets the app SIGKILLed on launch).
+    system "codesign", "--force", "-s", "-", "#{bin}/dolphin.app"
   end
 
   def post_install
     mkdir_p HOMEBREW_PREFIX/"share/dolphin"
-    ln_sf HOMEBREW_PREFIX/"share/icons/breeze/breeze-icons.rcc", HOMEBREW_PREFIX/"share/dolphin/icontheme.rcc"
+    # The rcc is only a convenience copy of the theme; the icon themes are
+    # installed as loose files, so link it only when it exists and never leave a
+    # dangling symlink behind.
+    rcc = HOMEBREW_PREFIX/"share/icons/breeze/breeze-icons.rcc"
+    link = HOMEBREW_PREFIX/"share/dolphin/icontheme.rcc"
+    if rcc.exist?
+      ln_sf rcc, link
+    else
+      rm_f link
+    end
   end
 
   def caveats

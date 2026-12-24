@@ -67,6 +67,19 @@ class KioExtras < Formula
     system "cmake", "--build", "build"
     system "cmake", "--install", "build"
     prefix.install "build/install_manifest.txt"
+
+    # kio-extras adds a few MIME XML files and, as a side effect of its build,
+    # runs update-mime-database inside its own keg. That produces a *stub*
+    # database (a 148-byte mime.cache that knows a handful of types). Linking
+    # the keg - especially `brew link --overwrite` - then replaces the real
+    # prefix database with that stub, and from then on every Qt/KDE MIME lookup
+    # returns an invalid type: file icons turn into blank pages, "Open With"
+    # disappears, thumbnails stop. Drop the generated files so only the XML
+    # packages are linked and the prefix database stays the shared-mime-info one.
+    %w[aliases globs globs2 icons magic mime.cache subclasses treemagic types
+       version XMLnamespaces generic-icons].each do |stub|
+      rm_f prefix/"share/mime/#{stub}"
+    end
   end
 
   def caveats

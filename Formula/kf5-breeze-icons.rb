@@ -14,12 +14,14 @@ class Kf5BreezeIcons < Formula
   depends_on "qt@5"
 
   def install
-    args = %w[
-      -DBINARY_ICONS_RESOURCE=TRUE
-      -DSKIP_INSTALL_ICONS=TRUE
-    ]
-
-    system "cmake", *args, *kde_cmake_args
+    # rob-c: the upstream tap built this with -DBINARY_ICONS_RESOURCE=TRUE and
+    # -DSKIP_INSTALL_ICONS=TRUE, which installs a single breeze-icons.rcc and no
+    # theme directory at all. KF5's KIconLoader does not register a loose .rcc,
+    # so on macOS every KDE application fell back to generic page icons while
+    # the formula's own `test` block asserted an index.theme that never existed.
+    # Install the themes as real files instead; that is what KIconLoader and
+    # Qt's QIcon::fromTheme need.
+    system "cmake", *kde_cmake_args
     system "cmake", "--build", "build"
     system "cmake", "--install", "build"
     prefix.install "build/install_manifest.txt"

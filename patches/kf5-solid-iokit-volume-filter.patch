@@ -1,0 +1,48 @@
+--- a/src/solid/devices/backends/iokit/iokitstorageaccess.cpp
++++ b/src/solid/devices/backends/iokit/iokitstorageaccess.cpp
+@@ -9,6 +9,28 @@
+ #include <CoreFoundation/CoreFoundation.h>
+ #include <DiskArbitration/DiskArbitration.h>
+ 
++namespace {
++// macOS mounts its own bookkeeping volumes under /System/Volumes (Preboot,
++// Update, VM, xarts, iSCPreboot, Hardware) and hides them from Finder with the
++// MNT_NOBROWSE flag. Everything a user can actually open lives at "/" or under
++// /Volumes. Without this test Solid reports each synthetic APFS volume as a
++// separate device, and Dolphin's Places panel fills with "AppleAPFSMedia",
++// "Container", "Preboot", "VM" and similar entries that cannot be used.
++bool isUserVisibleMountPoint(const QString &mountPoint)
++{
++    if (mountPoint.isEmpty()) {
++        return false;
++    }
++    if (mountPoint == QLatin1String("/")) {
++        return true;
++    }
++    if (mountPoint.startsWith(QLatin1String("/System/Volumes/"))) {
++        return false;
++    }
++    return mountPoint.startsWith(QLatin1String("/Volumes/"));
++}
++} // namespace
++
+ using namespace Solid::Backends::IOKit;
+ 
+ IOKitStorageAccess::IOKitStorageAccess(IOKitDevice *device)
+@@ -59,6 +81,16 @@
+ 
+ bool IOKitStorageAccess::isIgnored() const
+ {
++    // Drop the volumes macOS keeps for itself: the sealed system snapshot, the
++    // Preboot/Update/VM/xarts/Hardware volumes and every unmounted APFS
++    // container member. Only "/" and /Volumes entries survive.
++    const QString visibleMountPoint = filePath();
++    if (!isUserVisibleMountPoint(visibleMountPoint)
++        || visibleMountPoint.contains(QLatin1String("/com.apple.os.update-"))) {
++        m_device->setProperty(QStringLiteral("isIgnored"), QVariant(true));
++        return true;
++    }
++
+     if (m_device->iOKitPropertyExists(QStringLiteral("Open"))) {
+         // ignore storage volumes that aren't mounted
+         bool isIgnored = m_device->property(QStringLiteral("Open")).toBool() == false;

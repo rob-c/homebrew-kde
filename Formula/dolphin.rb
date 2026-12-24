@@ -57,7 +57,8 @@ class Dolphin < Formula
     # it exists. This has to happen in the keg during install: recent Homebrew
     # runs post_install in a context that cannot create files below
     # HOMEBREW_PREFIX (the step failed with "Operation not permitted").
-    rcc = share/"icons/breeze/breeze-icons.rcc"
+    # (test the prefix copy: the icon themes live in their own kegs)
+    rcc = HOMEBREW_PREFIX/"share/icons/breeze/breeze-icons.rcc"
     ln_sf "../../icons/breeze/breeze-icons.rcc", share/"dolphin/icontheme.rcc" if rcc.exist?
   end
 

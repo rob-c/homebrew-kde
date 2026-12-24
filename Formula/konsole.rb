@@ -59,7 +59,8 @@ class Konsole < Formula
     # schemes. Done inside the keg (instead of post_install, which recent
     # Homebrew runs in a context that fails to create it in the shared prefix)
     # so brew owns the link like any other file.
-    rcc = share/"icons/breeze/breeze-icons.rcc"
+    # (test the prefix copy: the icon themes live in their own kegs)
+    rcc = HOMEBREW_PREFIX/"share/icons/breeze/breeze-icons.rcc"
     ln_sf "../../../icons/breeze/breeze-icons.rcc", share/"konsole/icontheme.rcc" if rcc.exist?
   end
 

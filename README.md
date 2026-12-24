@@ -31,7 +31,27 @@ or: `brew tap rob-c/kde https://github.com/rob-c/homebrew-kde` then
 | `Formula/breeze.rb` | The Plasma Breeze widget style + color schemes (built Qt5, decorations off) |
 | `Formula/kde-platformtheme.rb` | A small QPlatformTheme plugin that gives KDE apps the kdeglobals palette and Breeze style — the missing piece vs. Linux, where plasma-integration does this |
 | `install.sh` | Everything the machine needs beyond `brew install`: D-Bus on a fixed socket, Baloo + appearance-sync LaunchAgents, Application Support symlinks, app icons, LSEnvironment in the app bundles, the 'Open in Dolphin' Finder helper |
-| `patches/` | The FSEvents shim source, the platform-theme plugin source, and the generated .icns icons |
+| `patches/` | The FSEvents shim source, the platform-theme plugin source, the generated .icns icons, and the two kio-extras worker patches (`kio-extras-smb-auth.patch`, `kio-extras-nfs-port.patch`) that `Formula/kio-extras.rb` applies at build time |
+
+## After installing or reinstalling kio-extras
+
+`brew reinstall kde-mac/kde/kio-extras` can finish without linking the workers
+into the prefix, and then every `nfs:/`, `smb:/` and `archive:/` URL fails with
+`Unknown protocol`. Run this once after any rebuild:
+
+```bash
+brew link --overwrite kde-mac/kde/kio-extras
+export DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib
+export XDG_DATA_DIRS=/opt/homebrew/share
+export QT_PLUGIN_PATH="/opt/homebrew/lib/qt5/plugins:/opt/homebrew/opt/qt@5/plugins"
+kbuildsycoca5 --noincremental
+pkill -f 'libexec/kf5/kiod5'; pkill -f kioslave5
+```
+
+`lib/qt5/plugins/kf5/kio/` should then hold 22 workers. The SMB worker tries an
+anonymous session first and prompts for credentials only when the server
+refuses it; the NFS worker honours the port in `nfs://host:port/export` instead
+of insisting on a local portmapper.
 
 ## Using Dolphin instead of Finder
 
@@ -44,7 +64,6 @@ or: `brew tap rob-c/kde https://github.com/rob-c/homebrew-kde` then
 
 ## Known limits
 
-- No `smb:/` (no samba client libs in the stack).
 - PackageKit and KUserFeedback integrations are Linux-only and not built.
 - RAR creation needs the proprietary `rar` tool (extraction works via
   libarchive).

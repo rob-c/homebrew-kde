@@ -1,4 +1,4 @@
-diff -Naur --exclude=build konsrc/CMakeLists.txt kon-blur/CMakeLists.txt
+diff -Naur --exclude=build --exclude=konsole-23.08.2 konsrc/CMakeLists.txt kon-blur/CMakeLists.txt
 --- konsrc/CMakeLists.txt	2023-10-10 04:28:12
 +++ kon-blur/CMakeLists.txt	2026-12-24 23:54:26
 @@ -21,6 +21,12 @@
@@ -14,9 +14,9 @@ diff -Naur --exclude=build konsrc/CMakeLists.txt kon-blur/CMakeLists.txt
  find_package(ECM ${KF_MIN_VERSION} REQUIRED NO_MODULE)
  set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} ${ECM_MODULE_PATH})
  
-diff -Naur --exclude=build konsrc/src/CMakeLists.txt kon-blur/src/CMakeLists.txt
+diff -Naur --exclude=build --exclude=konsole-23.08.2 konsrc/src/CMakeLists.txt kon-blur/src/CMakeLists.txt
 --- konsrc/src/CMakeLists.txt	2023-10-10 04:28:12
-+++ kon-blur/src/CMakeLists.txt	2026-12-24 23:54:26
++++ kon-blur/src/CMakeLists.txt	2026-12-24 23:58:33
 @@ -299,7 +299,15 @@
  
  install(TARGETS konsoleprivate ${KDE_INSTALL_TARGETS_DEFAULT_ARGS} LIBRARY NAMELINK_SKIP)
@@ -33,19 +33,21 @@ diff -Naur --exclude=build konsrc/src/CMakeLists.txt kon-blur/src/CMakeLists.txt
     MainWindow.cpp
     settings/ConfigurationDialog.cpp
     settings/ConfigDialogButtonGroupManager.cpp
-@@ -316,6 +324,11 @@
- generate_export_header(konsoleapp BASE_NAME konsoleapp)
- 
- target_compile_definitions(konsoleapp PRIVATE -DRELEASE_SERVICE_VERSION="${RELEASE_SERVICE_VERSION}")
+@@ -327,6 +335,13 @@
+   KF${QT_MAJOR_VERSION}::NotifyConfig
+   KF${QT_MAJOR_VERSION}::Crash
+ )
 +
 +if(APPLE)
-+    # NSVisualEffectView, NSWindow and NSColor come from AppKit.
-+    target_link_libraries(konsoleapp PRIVATE "-framework AppKit")
++    # NSVisualEffectView, NSWindow and NSColor come from AppKit. This has to stay
++    # a plain (non-keyword) call like the one above: CMake forbids mixing the two
++    # signatures on the same target.
++    target_link_libraries(konsoleapp "-framework AppKit")
 +endif()
  
- target_link_libraries(konsoleapp
-   konsoleprivate
-diff -Naur --exclude=build konsrc/src/MainWindow.cpp kon-blur/src/MainWindow.cpp
+ set_target_properties(konsoleapp PROPERTIES
+     VERSION ${KONSOLEPRIVATE_VERSION}
+diff -Naur --exclude=build --exclude=konsole-23.08.2 konsrc/src/MainWindow.cpp kon-blur/src/MainWindow.cpp
 --- konsrc/src/MainWindow.cpp	2023-10-10 04:28:12
 +++ kon-blur/src/MainWindow.cpp	2026-12-24 23:54:20
 @@ -7,6 +7,9 @@
@@ -87,7 +89,7 @@ diff -Naur --exclude=build konsrc/src/MainWindow.cpp kon-blur/src/MainWindow.cpp
  #if KWINDOWSYSTEM_VERSION < QT_VERSION_CHECK(5, 82, 0)
          KWindowEffects::enableBlurBehind(winId(), blur);
  #else
-diff -Naur --exclude=build konsrc/src/macosvibrancy.h kon-blur/src/macosvibrancy.h
+diff -Naur --exclude=build --exclude=konsole-23.08.2 konsrc/src/macosvibrancy.h kon-blur/src/macosvibrancy.h
 --- konsrc/src/macosvibrancy.h	1970-01-01 01:00:00
 +++ kon-blur/src/macosvibrancy.h	2026-12-24 23:54:47
 @@ -0,0 +1,37 @@
@@ -128,7 +130,7 @@ diff -Naur --exclude=build konsrc/src/macosvibrancy.h kon-blur/src/macosvibrancy
 +}
 +
 +#endif // MACOSVIBRANCY_H
-diff -Naur --exclude=build konsrc/src/macosvibrancy.mm kon-blur/src/macosvibrancy.mm
+diff -Naur --exclude=build --exclude=konsole-23.08.2 konsrc/src/macosvibrancy.mm kon-blur/src/macosvibrancy.mm
 --- konsrc/src/macosvibrancy.mm	1970-01-01 01:00:00
 +++ kon-blur/src/macosvibrancy.mm	2026-12-24 23:54:47
 @@ -0,0 +1,82 @@
@@ -214,7 +216,7 @@ diff -Naur --exclude=build konsrc/src/macosvibrancy.mm kon-blur/src/macosvibranc
 +}
 +}
 +}
-diff -Naur --exclude=build konsrc/src/terminalDisplay/TerminalPainter.cpp kon-blur/src/terminalDisplay/TerminalPainter.cpp
+diff -Naur --exclude=build --exclude=konsole-23.08.2 konsrc/src/terminalDisplay/TerminalPainter.cpp kon-blur/src/terminalDisplay/TerminalPainter.cpp
 --- konsrc/src/terminalDisplay/TerminalPainter.cpp	2023-10-10 04:28:12
 +++ kon-blur/src/terminalDisplay/TerminalPainter.cpp	2026-12-24 23:54:20
 @@ -551,11 +551,12 @@

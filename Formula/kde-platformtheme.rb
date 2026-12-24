@@ -1,8 +1,8 @@
 class KdePlatformtheme < Formula
-  desc "QPlatformTheme plugin giving KDE apps on macOS the kdeglobals palette and Breeze style (replaces plasma-integration)"
+  desc "QPlatformTheme plugin giving KDE apps the kdeglobals palette, the KDE icon themes and the Breeze style on macOS (replaces plasma-integration)"
   homepage "https://invent.kde.org/plasma/plasma-integration"
-  url "https://raw.githubusercontent.com/rob-c/homebrew-kde/main/patches/kdeplatformtheme-1.0.0.tar.gz"
-  sha256 "5f0aa4202db732f4434e567c286e42b8a0951361cbbd2be2c0f299a3335769da"
+  url "https://raw.githubusercontent.com/rob-c/homebrew-kde/main/patches/kdeplatformtheme-1.1.0.tar.gz"
+  sha256 "427a11befe4f2a29f416f9ed01f936b9008bb569ebd982fa3b8653c696c65bdd"
 
   depends_on "cmake" => :build
   depends_on "ninja" => :build
@@ -28,5 +28,6 @@ class KdePlatformtheme < Formula
 
   def test
     assert_predicate lib/"qt5/plugins/platformthemes/kdeplatformtheme.so", :exist?
+    assert_predicate share/"color-schemes/Oxygen.colors", :exist?
   end
 end

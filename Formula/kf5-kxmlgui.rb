@@ -24,7 +24,7 @@ class Kf5Kxmlgui < Formula
   # Report a native menu bar as enabled on save, and ignore a stale "Disabled" on
   # load.
   patch do
-    url "https://raw.githubusercontent.com/rob-c/homebrew-kde/PLACEHOLDER_SHA/patches/kf5-kxmlgui-macos-native-menubar.patch"
+    url "https://raw.githubusercontent.com/rob-c/homebrew-kde/cbfd33ac16f5bfe9c12d7e84ddcb227cd0c96ec5/patches/kf5-kxmlgui-macos-native-menubar.patch"
     sha256 "40453a4e3993d378f1e8b0cca2b067c19c56c1fd9141b4ff544edceacf7fd298"
   end
 

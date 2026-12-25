@@ -27,6 +27,19 @@ class Dolphin < Formula
   depends_on "ruby"
 
   def install
+    # Dolphin's fileview version-control plugins install disabled: the kcfg
+    # declares enabledPlugins with an empty default and
+    # VersionControlObserver::initPlugins() only instantiates a plugin whose Name
+    # appears in that list, so the Git/Subversion context menu never appears and
+    # the four .so files in lib/qt5/plugins/dolphin/vcs look installed-but-dead.
+    # On Linux a distro dolphinrc supplies the list. On macOS KConfig reads only
+    # ~/Library/Preferences - Qt ignores XDG_CONFIG_DIRS there, so a
+    # /opt/homebrew/etc/xdg/dolphinrc is never consulted - which leaves the
+    # compiled-in default as the only thing that works for every user.
+    inreplace "src/settings/dolphin_versioncontrolsettings.kcfg",
+              "<default></default>",
+              "<default>Bazaar,Dropbox,Git,Subversion</default>"
+
     system "cmake", *kde_cmake_args
     system "cmake", "--build", "build"
     system "cmake", "--install", "build"
@@ -46,6 +59,7 @@ class Dolphin < Formula
     # (test the prefix copy: the icon themes live in their own kegs)
     rcc = HOMEBREW_PREFIX/"share/icons/breeze/breeze-icons.rcc"
     ln_sf "../../icons/breeze/breeze-icons.rcc", share/"dolphin/icontheme.rcc" if rcc.exist?
+
   end
 
   def caveats
@@ -57,5 +71,7 @@ class Dolphin < Formula
 
   test do
     assert_match "help", shell_output("#{bin}/dolphin.app/Contents/MacOS/dolphin --help")
+    # LaunchServices needs an identity in the bundle (kde_fill_bundle_plist)
+    assert_match "org.kde.dolphin", (bin/"dolphin.app/Contents/Info.plist").read
   end
 end

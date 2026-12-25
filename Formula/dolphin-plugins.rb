@@ -29,6 +29,9 @@ class DolphinPlugins < Formula
            "-DBUILD_TESTING=OFF",
            "-DBUILD_hg=OFF",
            "-DCMAKE_BUILD_TYPE=Release",
+           "-DKDE_INSTALL_LIBDIR=lib",
+           "-DKDE_INSTALL_PLUGINDIR=lib/qt5/plugins",
+           "-DKDE_INSTALL_QTPLUGINDIR=lib/qt5/plugins",
            *std_cmake_args
     system "cmake", "--build", "build"
     system "cmake", "--install", "build"

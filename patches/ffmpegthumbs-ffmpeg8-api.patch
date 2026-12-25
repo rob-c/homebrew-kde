@@ -1,0 +1,96 @@
+diff -ruN --exclude=.git ffth/ffmpegthumbs-23.08.2/ffmpegthumbnailer/moviedecoder.cpp ffth-patched/ffmpegthumbnailer/moviedecoder.cpp
+--- ffth/ffmpegthumbs-23.08.2/ffmpegthumbnailer/moviedecoder.cpp	2023-10-07 16:30:22
++++ ffth-patched/ffmpegthumbnailer/moviedecoder.cpp	2026-12-25 00:50:55
+@@ -18,6 +18,29 @@
+ 
+ using namespace std;
+ 
++namespace
++{
++// FFmpeg 8 replaced the plain AVFrame members key_frame/interlaced_frame with
++// bit flags. These helpers keep one code path for both APIs.
++inline bool frameIsKeyFrame(const AVFrame *frame)
++{
++#ifdef AV_FRAME_FLAG_KEY
++    return (frame->flags & AV_FRAME_FLAG_KEY) != 0;
++#else
++    return frame->key_frame != 0;
++#endif
++}
++
++inline bool frameIsInterlaced(const AVFrame *frame)
++{
++#ifdef AV_FRAME_FLAG_INTERLACED
++    return (frame->flags & AV_FRAME_FLAG_INTERLACED) != 0;
++#else
++    return frame->interlaced_frame != 0;
++#endif
++}
++} // namespace
++
+ namespace ffmpegthumbnailer
+ {
+ 
+@@ -89,7 +112,13 @@
+ {
+     deleteFilterGraph();
+     if (m_pVideoCodecContext) {
++        // FFmpeg 8 removed avcodec_close(); the context is now released with
++        // avcodec_free_context(), which also clears the pointer for us.
++#if LIBAVCODEC_VERSION_MAJOR >= 62
++        avcodec_free_context(&m_pVideoCodecContext);
++#else
+         avcodec_close(m_pVideoCodecContext);
++#endif
+         m_pVideoCodecContext = nullptr;
+     }
+     m_pVideoStream = nullptr;
+@@ -215,7 +244,7 @@
+         }
+ 
+         ++keyFrameAttempts;
+-    } while ((!gotFrame || !m_pFrame->key_frame) && keyFrameAttempts < 200);
++    } while ((!gotFrame || !frameIsKeyFrame(m_pFrame)) && keyFrameAttempts < 200);
+ 
+     if (gotFrame == 0) {
+         qCDebug(ffmpegthumbs_LOG) << "Seeking in video failed";
+@@ -263,15 +292,25 @@
+         return ret;
+     }
+ 
+-    for (int i=0; i<m_pVideoStream->nb_side_data; i++) {
+-        if (m_pVideoStream->side_data[i].type != AV_PKT_DATA_DISPLAYMATRIX) {
++    // FFmpeg 8 dropped the per-stream side data array on AVStream; the display
++    // matrix (the rotation metadata written by phones and cameras) now lives in
++    // the codec parameters instead.
++#if LIBAVCODEC_VERSION_MAJOR >= 62
++    const AVPacketSideData *sideData = m_pVideoStream->codecpar->coded_side_data;
++    const int sideDataCount = m_pVideoStream->codecpar->nb_coded_side_data;
++#else
++    const AVPacketSideData *sideData = m_pVideoStream->side_data;
++    const int sideDataCount = m_pVideoStream->nb_side_data;
++#endif
++    for (int i = 0; i < sideDataCount; i++) {
++        if (sideData[i].type != AV_PKT_DATA_DISPLAYMATRIX) {
+             continue;
+         }
+-        if (m_pVideoStream->side_data[i].size != sizeof(int32_t) * 9) {
+-            qCWarning(ffmpegthumbs_LOG) << "Invalid display matrix size" << m_pVideoStream->side_data[i].size << "expected" << sizeof(int32_t) * 9;
++        if (sideData[i].size != sizeof(int32_t) * 9) {
++            qCWarning(ffmpegthumbs_LOG) << "Invalid display matrix size" << sideData[i].size << "expected" << sizeof(int32_t) * 9;
+             continue;
+         }
+-        int32_t *matrix = reinterpret_cast<int32_t*>(m_pVideoStream->side_data[i].data);
++        int32_t *matrix = reinterpret_cast<int32_t*>(sideData[i].data);
+         double rotation = av_display_rotation_get(matrix);
+         if (qFuzzyCompare(rotation, 0.)) {
+             ret |= QImageIOHandler::TransformationNone;
+@@ -404,7 +443,7 @@
+ 
+ void MovieDecoder::getScaledVideoFrame(int scaledSize, bool maintainAspectRatio, VideoFrame& videoFrame)
+ {
+-    if (m_pFrame->interlaced_frame) {
++    if (frameIsInterlaced(m_pFrame)) {
+         processFilterGraph((AVFrame*) m_pFrame, (AVFrame*) m_pFrame, m_pVideoCodecContext->pix_fmt,
+                               m_pVideoCodecContext->width, m_pVideoCodecContext->height);
+     }

@@ -5,6 +5,16 @@ class Ffmpegthumbs < Formula
   sha256 "fec345266151ecd428d8001e9e6eb7ddf199c2da8448e5f0542bf59a6f307cff"
   license "GPL-2.0-or-later"
 
+  # ffmpegthumbs 23.08.2 bundles ffmpegthumbnailer written against the FFmpeg 5
+  # API. Homebrew's ffmpeg 9 removed avcodec_close(), AVFrame::key_frame,
+  # AVFrame::interlaced_frame and AVStream::side_data, so the plugin does not
+  # compile at all. The patch teaches it the FFmpeg 6/8 replacements while
+  # keeping the old code available behind version guards.
+  patch do
+    url "https://raw.githubusercontent.com/rob-c/homebrew-kde/ffmpegthumbs-patch-1/patches/ffmpegthumbs-ffmpeg8-api.patch"
+    sha256 "25f6fa0ac8c7eb8bc6b5704c0b5bd296df0dd99b5a94ca90d7b617b49e552fad"
+  end
+
   depends_on "cmake" => :build
   depends_on "extra-cmake-modules" => :build
   depends_on "ninja" => :build
@@ -27,6 +37,8 @@ class Ffmpegthumbs < Formula
   end
 
   test do
-    assert_predicate lib/"qt5/plugins/thumbcreator/ffmpegthumbnail.so", :exist?
+    # The plugin is a KF5-style plugin: it installs below the kf5/ plugin root,
+    # not directly in lib/qt5/plugins/thumbcreator.
+    assert_predicate lib/"qt5/plugins/kf5/thumbcreator/ffmpegthumbs.so", :exist?
   end
 end

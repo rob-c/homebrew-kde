@@ -123,6 +123,9 @@ class Konsole < Formula
     # write there during install ("Will not overwrite ..."). Write into the keg and
     # let brew link it, which is what every other KDE application does.
     (prefix/"etc/xdg").mkpath
+    # Upstream's cmake install just put data/konsolerc here, and Homebrew's
+    # Pathname#write refuses to overwrite an existing file, so drop it first.
+    rm_f prefix/"etc/xdg/konsolerc"
     (prefix/"etc/xdg/konsolerc").write <<~KONSOLERC
       [Desktop Entry]
       DefaultProfile=MacOS.profile

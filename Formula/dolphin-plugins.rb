@@ -38,8 +38,9 @@ class DolphinPlugins < Formula
   end
 
   test do
-    # kcoreaddons_add_plugin(INSTALL_NAMESPACE "dolphin/vcs") lands below the
-    # KF5 plugin root, next to kf5/parts/ and kf5/kio/.
-    assert_predicate lib/"qt5/plugins/kf5/dolphin/vcs/fileviewgitplugin.so", :exist?
+    # kcoreaddons_add_plugin(INSTALL_NAMESPACE "dolphin/vcs") lands in
+    # lib/qt5/plugins/dolphin/vcs, next to dolphin/kcms - the directory
+    # KPluginMetaData::findPlugins("dolphin/vcs") searches.
+    assert_predicate lib/"qt5/plugins/dolphin/vcs/fileviewgitplugin.so", :exist?
   end
 end

@@ -18,7 +18,7 @@ class Ffmpegthumbs < Formula
   #    nothing and Dolphin showed a blank icon even with a healthy plugin. The
   #    patch lists every concrete video/* type QMimeDatabase knows plus video/*.
   patch do
-    url "https://raw.githubusercontent.com/rob-c/homebrew-kde/COMMIT_SHA_PLACEHOLDER/patches/ffmpegthumbs-ffmpeg8-and-mimetypes.patch"
+    url "https://raw.githubusercontent.com/rob-c/homebrew-kde/b86453062a121eb309e2ade2458023c068eb63a1/patches/ffmpegthumbs-ffmpeg8-and-mimetypes.patch"
     sha256 "7b212f42418f508227759696bca00693e48eff786822d97a10d3a5d446814f13"
   end
 

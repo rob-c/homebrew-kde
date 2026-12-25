@@ -33,7 +33,10 @@ class Dolphin < Formula
     prefix.install "build/install_manifest.txt"
     # Finder, the Dock and "open -a" hand a process almost no environment; the
     # helper writes the KDE one into the bundle and re-signs it.
-    kde_write_app_environment "#{bin}/dolphin.app"
+    # Dolphin's CMakeLists.txt sets no MACOSX_BUNDLE_* properties, so the bundle
+    # identity has to be filled in here (see kde_fill_bundle_plist).
+    kde_write_app_environment "#{bin}/dolphin.app",
+                              identifier: "org.kde.dolphin", name: "Dolphin", version: version
 
     # Dolphin reads a convenience icontheme.rcc next to its colour schemes. The
     # icon themes are installed as loose files, so link the Breeze rcc only when

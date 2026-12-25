@@ -5,14 +5,21 @@ class Ffmpegthumbs < Formula
   sha256 "fec345266151ecd428d8001e9e6eb7ddf199c2da8448e5f0542bf59a6f307cff"
   license "GPL-2.0-or-later"
 
-  # ffmpegthumbs 23.08.2 bundles ffmpegthumbnailer written against the FFmpeg 5
-  # API. Homebrew's ffmpeg 9 removed avcodec_close(), AVFrame::key_frame,
-  # AVFrame::interlaced_frame and AVStream::side_data, so the plugin does not
-  # compile at all. The patch teaches it the FFmpeg 6/8 replacements while
-  # keeping the old code available behind version guards.
+  # Two things are wrong with ffmpegthumbs 23.08.2 on this stack:
+  #
+  # 1. The bundled ffmpegthumbnailer was written against the FFmpeg 5 API.
+  #    Homebrew's ffmpeg 9 removed avcodec_close(), AVFrame::key_frame,
+  #    AVFrame::interlaced_frame and AVStream::side_data, so the plugin does not
+  #    compile at all. The patch teaches it the FFmpeg 6/8 replacements while
+  #    keeping the old code available behind version guards.
+  # 2. Its KPlugin metadata lists 21 MIME types and no video wildcard. KIO's
+  #    PreviewJob resolves the MIME type of the item it is asked to preview and
+  #    looks for an exact plugin entry first, so a plain H.264 .mp4 matched
+  #    nothing and Dolphin showed a blank icon even with a healthy plugin. The
+  #    patch lists every concrete video/* type QMimeDatabase knows plus video/*.
   patch do
-    url "https://raw.githubusercontent.com/rob-c/homebrew-kde/fd93ff971eca4e56b535a335d57d5356e7056b66/patches/ffmpegthumbs-ffmpeg8-api.patch"
-    sha256 "25f6fa0ac8c7eb8bc6b5704c0b5bd296df0dd99b5a94ca90d7b617b49e552fad"
+    url "https://raw.githubusercontent.com/rob-c/homebrew-kde/COMMIT_SHA_PLACEHOLDER/patches/ffmpegthumbs-ffmpeg8-and-mimetypes.patch"
+    sha256 "7b212f42418f508227759696bca00693e48eff786822d97a10d3a5d446814f13"
   end
 
   depends_on "cmake" => :build

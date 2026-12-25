@@ -53,7 +53,8 @@ class Konsole < Formula
     prefix.install "build/install_manifest.txt"
     # Finder, the Dock and "open -a" hand a process almost no environment; the
     # helper writes the KDE one into the bundle and re-signs it.
-    kde_write_app_environment "#{bin}/konsole.app"
+    kde_write_app_environment "#{bin}/konsole.app",
+                              identifier: "org.kde.konsole", name: "Konsole", version: version
     # Dolphin's F4 panel and the embedded terminal part both ask for
     # KPluginFactory::loadFactory(KPluginMetaData("konsolepart")). Konsole
     # installs that plugin at lib/qt5/plugins/konsolepart.so, which is *not* one

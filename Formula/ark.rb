@@ -34,7 +34,8 @@ class Ark < Formula
     prefix.install "build/install_manifest.txt"
     # Ark is launched from Dolphin and from Finder; both need the KDE
     # environment and the native menu bar the cocoa platform theme provides.
-    kde_write_app_environment "#{bin}/ark.app" if (bin/"ark.app/Contents/Info.plist").exist?
+    kde_write_app_environment "#{bin}/ark.app",
+                              identifier: "org.kde.Ark", name: "Ark", version: version if (bin/"ark.app/Contents/Info.plist").exist?
   end
 
   def caveats

@@ -57,11 +57,44 @@ def plist_buddy(plist, command)
   SystemCommand.quiet_system("/usr/libexec/PlistBuddy", "-c", command, plist)
 end
 
-# Write that environment into <bundle>/Contents/Info.plist and re-sign. Editing
-# the plist invalidates the bundle signature, and a stale signature gets the app
-# SIGKILLed on launch, so the codesign call is not optional.
-def kde_write_app_environment(bundle)
+# Fill the bundle identity fields that a KDE CMake project may have left empty.
+#
+# Dolphin never sets the MACOSX_BUNDLE_* properties, so its Info.plist ships with
+# CFBundleIdentifier, CFBundleName, CFBundleVersion and CFBundleShortVersionString
+# present but *empty*. LaunchServices then has no identity for the app: `open -b`
+# cannot find it, Apple Events cannot address it, the menu bar shows the raw
+# executable name, and TCC records a Full Disk Access grant against nothing (so
+# granting it never sticks). Konsole and Ark fill their own, so a value that is
+# already set is left alone and this only repairs what the build omitted.
+def kde_fill_bundle_plist(bundle, identifier:, name:, version:)
   plist = "#{bundle}/Contents/Info.plist"
+  fields = {
+    "CFBundleIdentifier"           => identifier,
+    "CFBundleName"                 => name,
+    "CFBundleDisplayName"          => name,
+    "CFBundleVersion"              => version,
+    "CFBundleShortVersionString"   => version,
+    "CFBundleGetInfoString"        => "#{name} #{version} (Homebrew)",
+    "NSHumanReadableCopyright"     => "KDE e.V. - GNU General Public License v2 or later",
+  }
+  fields.each do |key, value|
+    current = `/usr/libexec/PlistBuddy -c "Print :#{key}" "#{plist}" 2>/dev/null`.chomp
+    next unless current.empty?
+
+    plist_buddy plist, "Delete :#{key}"
+    SystemCommand.run!("/usr/libexec/PlistBuddy",
+                       args: ["-c", "Add :#{key} string #{value}", plist],
+                       print_stdout: false)
+  end
+end
+
+# Write the bundle identity (when given) and the environment into
+# <bundle>/Contents/Info.plist, then re-sign. Editing the plist invalidates the
+# bundle signature, and a stale signature gets the app SIGKILLed on launch, so the
+# codesign call is not optional.
+def kde_write_app_environment(bundle, **identity)
+  plist = "#{bundle}/Contents/Info.plist"
+  kde_fill_bundle_plist(bundle, **identity) unless identity.empty?
   # A platform theme left over from an older install would take the native menu
   # bar away, so remove it explicitly instead of only writing our own keys.
   plist_buddy plist, "Delete :LSEnvironment:QT_QPA_PLATFORMTHEME"

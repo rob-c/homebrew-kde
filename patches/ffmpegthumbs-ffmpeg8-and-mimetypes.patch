@@ -1,6 +1,6 @@
-diff -ruN --exclude=.git ffth/ffmpegthumbs-23.08.2/ffmpegthumbnailer/moviedecoder.cpp ffth-patched/ffmpegthumbnailer/moviedecoder.cpp
---- ffth/ffmpegthumbs-23.08.2/ffmpegthumbnailer/moviedecoder.cpp	2023-10-07 16:30:22
-+++ ffth-patched/ffmpegthumbnailer/moviedecoder.cpp	2026-12-25 00:50:55
+diff -ruN a/ffmpegthumbnailer/moviedecoder.cpp b/ffmpegthumbnailer/moviedecoder.cpp
+--- a/ffmpegthumbnailer/moviedecoder.cpp	2026-12-25 01:19:40
++++ b/ffmpegthumbnailer/moviedecoder.cpp	2026-12-25 01:19:40
 @@ -18,6 +18,29 @@
  
  using namespace std;
@@ -94,3 +94,47 @@ diff -ruN --exclude=.git ffth/ffmpegthumbs-23.08.2/ffmpegthumbnailer/moviedecode
          processFilterGraph((AVFrame*) m_pFrame, (AVFrame*) m_pFrame, m_pVideoCodecContext->pix_fmt,
                                m_pVideoCodecContext->width, m_pVideoCodecContext->height);
      }
+diff -ruN a/ffmpegthumbs.json b/ffmpegthumbs.json
+--- a/ffmpegthumbs.json	2026-12-25 01:19:40
++++ b/ffmpegthumbs.json	2026-12-25 01:19:40
+@@ -24,6 +24,40 @@
+             "application/x-shorten",
+             "application/x-smil",
+             "application/x-streamingmedia",
++            "video/3gpp",
++            "video/3gpp2",
++            "video/annodex",
++            "video/dv",
++            "video/isivideo",
++            "video/matroska",
++            "video/matroska-3d",
++            "video/mj2",
++            "video/mp2t",
++            "video/mp4",
++            "video/mpeg",
++            "video/ogg",
++            "video/quicktime",
++            "video/vnd.avi",
++            "video/vnd.mpegurl",
++            "video/vnd.radgamettools.bink",
++            "video/vnd.radgamettools.smacker",
++            "video/vnd.rn-realvideo",
++            "video/vnd.vivo",
++            "video/vnd.youtube.yt",
++            "video/wavelet",
++            "video/webm",
++            "video/x-anim",
++            "video/x-flic",
++            "video/x-flv",
++            "video/x-javafx",
++            "video/x-mjpeg",
++            "video/x-mng",
++            "video/x-ms-wmp",
++            "video/x-ms-wmv",
++            "video/x-nsv",
++            "video/x-ogm+ogg",
++            "video/x-sgi-movie",
++            "video/x-theora+ogg",
+             "video/*"
+         ],
+         "Name": "Video Files (ffmpegthumbs)",

@@ -49,7 +49,7 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej konsrc/src/CMakeLists
      VERSION ${KONSOLEPRIVATE_VERSION}
 diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej konsrc/src/MainWindow.cpp kon-blur/src/MainWindow.cpp
 --- konsrc/src/MainWindow.cpp	2023-10-10 04:28:12
-+++ kon-blur/src/MainWindow.cpp	2026-12-25 00:12:38
++++ kon-blur/src/MainWindow.cpp	2026-12-25 00:40:51
 @@ -7,10 +7,14 @@
  // Own
  #include "MainWindow.h"
@@ -99,7 +99,29 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej konsrc/src/MainWindow
  
      setAttribute(Qt::WA_TranslucentBackground, useTranslucency);
      setAttribute(Qt::WA_NoSystemBackground, false);
-@@ -1048,6 +1071,11 @@
+@@ -395,6 +418,21 @@
+     collection->addAction(QStringLiteral("new-tab"), _newTabMenuAction);
+     collection->setShortcutsConfigurable(_newTabMenuAction, true);
+ 
++#ifdef Q_OS_MACOS
++    // A KActionMenu bound to a key equivalent opens its popup on macOS instead of
++    // triggering, so Command+T showed the profile list and never made a tab. Keep
++    // the menu for the File submenu without a shortcut, and give Command+T to a
++    // plain action, which is what every native macOS tabbed app does with it.
++    collection->setDefaultShortcut(_newTabMenuAction, QKeySequence());
++    collection->setShortcutsConfigurable(_newTabMenuAction, false);
++    QAction *newTabShortcutAction = collection->addAction(QStringLiteral("new-tab-shortcut"));
++    newTabShortcutAction->setText(i18nc("@action", "New Tab"));
++    collection->setDefaultShortcut(newTabShortcutAction, Konsole::ACCEL | Qt::Key_T);
++    collection->setShortcutsConfigurable(newTabShortcutAction, false);
++    newTabShortcutAction->setAutoRepeat(false);
++    connect(newTabShortcutAction, &QAction::triggered, this, &MainWindow::newTab);
++#endif
++
+     QAction *menuAction = collection->addAction(QStringLiteral("clone-tab"));
+     menuAction->setIcon(QIcon::fromTheme(QStringLiteral("tab-duplicate")));
+     menuAction->setText(i18nc("@action:inmenu", "&Clone Tab"));
+@@ -1048,6 +1086,11 @@
      _blurEnabled = blur;
  
      if (!_pluggedController->isKonsolePart()) {

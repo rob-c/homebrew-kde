@@ -133,6 +133,37 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej konsrc/src/MainWindow
  #if KWINDOWSYSTEM_VERSION < QT_VERSION_CHECK(5, 82, 0)
          KWindowEffects::enableBlurBehind(winId(), blur);
  #else
+diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej konsrc/src/ViewManager.cpp kon-blur/src/ViewManager.cpp
+--- konsrc/src/ViewManager.cpp	2023-10-10 04:28:12
++++ kon-blur/src/ViewManager.cpp	2026-12-25 00:53:18
+@@ -113,14 +113,27 @@
+     action->setText(i18nc("@action:inmenu", "Split View Left/Right"));
+     connect(action, &QAction::triggered, this, &ViewManager::splitLeftRight);
+     collection->addAction(QStringLiteral("split-view-left-right"), action);
++#ifdef Q_OS_MACOS
++    // Konsole binds these to Ctrl+( and Ctrl+) everywhere else. macOS keyboards
++    // cannot produce those with the Command modifier, and Qt does not match the
++    // shifted key a US layout sends, so on macOS use the split shortcuts every
++    // other terminal on the platform uses: Command+D (left/right) and
++    // Command+Shift+D (top/bottom).
++    collection->setDefaultShortcut(action, QKeySequence(Qt::CTRL | Qt::Key_D));
++#else
+     collection->setDefaultShortcut(action, QKeySequence(Qt::CTRL | Qt::Key_ParenLeft));
++#endif
+     splitViewActions->addAction(action);
+ 
+     action = new QAction(this);
+     action->setIcon(QIcon::fromTheme(QStringLiteral("view-split-top-bottom")));
+     action->setText(i18nc("@action:inmenu", "Split View Top/Bottom"));
+     connect(action, &QAction::triggered, this, &ViewManager::splitTopBottom);
++#ifdef Q_OS_MACOS
++    collection->setDefaultShortcut(action, QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_D));
++#else
+     collection->setDefaultShortcut(action, QKeySequence(Qt::CTRL | Qt::Key_ParenRight));
++#endif
+     collection->addAction(QStringLiteral("split-view-top-bottom"), action);
+     splitViewActions->addAction(action);
+ 
 diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej konsrc/src/macosvibrancy.h kon-blur/src/macosvibrancy.h
 --- konsrc/src/macosvibrancy.h	1970-01-01 01:00:00
 +++ kon-blur/src/macosvibrancy.h	2026-12-24 23:54:47

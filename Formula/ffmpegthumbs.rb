@@ -11,7 +11,7 @@ class Ffmpegthumbs < Formula
   # compile at all. The patch teaches it the FFmpeg 6/8 replacements while
   # keeping the old code available behind version guards.
   patch do
-    url "https://raw.githubusercontent.com/rob-c/homebrew-kde/ffmpegthumbs-patch-1/patches/ffmpegthumbs-ffmpeg8-api.patch"
+    url "https://raw.githubusercontent.com/rob-c/homebrew-kde/fd93ff971eca4e56b535a335d57d5356e7056b66/patches/ffmpegthumbs-ffmpeg8-api.patch"
     sha256 "25f6fa0ac8c7eb8bc6b5704c0b5bd296df0dd99b5a94ca90d7b617b49e552fad"
   end
 

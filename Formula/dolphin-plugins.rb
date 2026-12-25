@@ -17,14 +17,17 @@ class DolphinPlugins < Formula
   depends_on "kde-mac/kde/kf5-solid"
 
   def install
-    # The git/hg/svn plugins are what put the coloured status badges on files and
+    # The git/svn plugins are what put the coloured status badges on files and
     # fill the "Git" context submenu. Dolphin only carries the interface they
     # plug into (DolphinVcs); the plugins themselves ship in this package, so a
     # port without it has no version control support at all. They shell out to
     # the command line tools, so there is nothing here that cannot run on macOS.
+    # hg is skipped: its plugin links KF5TextEditor (Kate's editor framework),
+    # which this stack does not build, and CMake makes that dependency hard.
     system "cmake", "-S", ".", "-B", "build",
            "-DBUILD_QCH=OFF",
            "-DBUILD_TESTING=OFF",
+           "-DBUILD_hg=OFF",
            "-DCMAKE_BUILD_TYPE=Release",
            *std_cmake_args
     system "cmake", "--build", "build"
@@ -32,6 +35,8 @@ class DolphinPlugins < Formula
   end
 
   test do
-    assert_predicate lib/"qt5/plugins/dolphin/git.so", :exist?
+    # kcoreaddons_add_plugin(INSTALL_NAMESPACE "dolphin/vcs") lands below the
+    # KF5 plugin root, next to kf5/parts/ and kf5/kio/.
+    assert_predicate lib/"qt5/plugins/kf5/dolphin/vcs/fileviewgitplugin.so", :exist?
   end
 end

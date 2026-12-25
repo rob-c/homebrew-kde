@@ -116,9 +116,15 @@ class Konsole < Formula
     # Konsole upstream ships data/konsolerc with "MenuBar=Disabled" and installs
     # it into KDE_INSTALL_CONFDIR, so every user on this platform got a terminal
     # with no menu bar at all - including the native macOS one. The system-wide
-    # file here replaces it: menu bar shown, the macOS profile as the default,
-    # and Command-key shortcuts. A user's own ~/Library/Preferences/konsolerc
-    # still wins where it sets the same key.
+    # file here replaces it. A user's own ~/Library/Preferences/konsolerc still
+    # wins where it sets the same key.
+    #
+    # It is belt and braces rather than the load-bearing fix: Qt5 on macOS builds
+    # its config search path from ~/Library/Preferences and /Library/Preferences
+    # and never reads XDG_CONFIG_DIRS, so a file here is usually invisible to the
+    # app. The patched ProfileManager names MacOS.profile as the default on its
+    # own, and KXmlGui is patched to keep the native menu bar, so both work with
+    # no configuration file at all.
     # `etc` in a formula resolves to HOMEBREW_PREFIX/etc, and Homebrew refuses to
     # write there during install ("Will not overwrite ..."). Write into the keg and
     # let brew link it, which is what every other KDE application does.
@@ -133,26 +139,12 @@ class Konsole < Formula
       [MainWindow]
       MenuBar=Enabled
 
-      [Shortcuts]
-      new-tab=Meta+T
-      new-window=Meta+N
-      tab-close=Meta+W
-      close-window=Meta+Shift+W
-      edit_copy=Meta+C
-      edit_paste=Meta+V
-      edit_find=Meta+F
-      clear-history-and-reset=Meta+K
-      enlarge-font=Meta+=
-      shrink-font=Meta+-
-      reset-font-size=Meta+0
-      next-tab=Meta+Shift+Right
-      previous-tab=Meta+Shift+Left
-      next-view=Meta+Right
-      previous-view=Meta+Left
-      split-view-left-right=Meta+D
-      fullscreen=Meta+Ctrl+F
-      preferences=Meta+,
     KONSOLERC
+    # No [Shortcuts] section on purpose. KDE shortcut strings are Qt key names,
+    # and Qt swaps the two modifiers on macOS: "Meta+T" here means Control+T,
+    # not Command+T. The compiled-in defaults (src/Shortcut_p.h sets
+    # ACCEL = Qt::CTRL on macOS, which Qt maps to Command) are already the
+    # native bindings, so overriding them could only make things worse.
 
     # Konsole reads its icon theme from an icontheme.rcc next to its colour
     # schemes. Done inside the keg (instead of post_install, which recent

@@ -1,4 +1,4 @@
-diff -Naur --exclude=build --exclude=konsole-23.08.2 konsrc/CMakeLists.txt kon-blur/CMakeLists.txt
+diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej konsrc/CMakeLists.txt kon-blur/CMakeLists.txt
 --- konsrc/CMakeLists.txt	2023-10-10 04:28:12
 +++ kon-blur/CMakeLists.txt	2026-12-24 23:54:26
 @@ -21,6 +21,12 @@
@@ -14,7 +14,7 @@ diff -Naur --exclude=build --exclude=konsole-23.08.2 konsrc/CMakeLists.txt kon-b
  find_package(ECM ${KF_MIN_VERSION} REQUIRED NO_MODULE)
  set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} ${ECM_MODULE_PATH})
  
-diff -Naur --exclude=build --exclude=konsole-23.08.2 konsrc/src/CMakeLists.txt kon-blur/src/CMakeLists.txt
+diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej konsrc/src/CMakeLists.txt kon-blur/src/CMakeLists.txt
 --- konsrc/src/CMakeLists.txt	2023-10-10 04:28:12
 +++ kon-blur/src/CMakeLists.txt	2026-12-24 23:58:33
 @@ -299,7 +299,15 @@
@@ -47,10 +47,10 @@ diff -Naur --exclude=build --exclude=konsole-23.08.2 konsrc/src/CMakeLists.txt k
  
  set_target_properties(konsoleapp PROPERTIES
      VERSION ${KONSOLEPRIVATE_VERSION}
-diff -Naur --exclude=build --exclude=konsole-23.08.2 konsrc/src/MainWindow.cpp kon-blur/src/MainWindow.cpp
+diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej konsrc/src/MainWindow.cpp kon-blur/src/MainWindow.cpp
 --- konsrc/src/MainWindow.cpp	2023-10-10 04:28:12
-+++ kon-blur/src/MainWindow.cpp	2026-12-24 23:54:20
-@@ -7,6 +7,9 @@
++++ kon-blur/src/MainWindow.cpp	2026-12-25 00:12:38
+@@ -7,10 +7,14 @@
  // Own
  #include "MainWindow.h"
  #include "AppColorSchemeChooser.h"
@@ -60,7 +60,29 @@ diff -Naur --exclude=build --exclude=konsole-23.08.2 konsrc/src/MainWindow.cpp k
  
  // Qt
  #include <QMenu>
-@@ -207,7 +210,16 @@
+ #include <QMenuBar>
++#include <QTimer>
+ #include <QMouseEvent>
+ #include <QScreen>
+ #include <QWindow>
+@@ -85,6 +89,16 @@
+     setAttribute(Qt::WA_NativeWindow);
+ 
+     updateUseTransparency();
++#ifdef Q_OS_MACOS
++    // Qt only honours WA_TranslucentBackground before the platform window exists,
++    // but the NSWindow it creates is still opaque until someone says otherwise, so
++    // the colour scheme's alpha would be flattened. The window exists by now
++    // (WA_NativeWindow above), so set it up on the next event loop pass - after
++    // the colour scheme and the blur setting have been applied.
++    QTimer::singleShot(0, this, [this] {
++        MacOSVibrancy::setEnabled(winId(), _blurEnabled);
++    });
++#endif
+ 
+     // create actions for menus
+     setupActions();
+@@ -207,7 +221,16 @@
          return;
      }
  
@@ -77,7 +99,7 @@ diff -Naur --exclude=build --exclude=konsole-23.08.2 konsrc/src/MainWindow.cpp k
  
      setAttribute(Qt::WA_TranslucentBackground, useTranslucency);
      setAttribute(Qt::WA_NoSystemBackground, false);
-@@ -1048,6 +1060,11 @@
+@@ -1048,6 +1071,11 @@
      _blurEnabled = blur;
  
      if (!_pluggedController->isKonsolePart()) {
@@ -89,7 +111,7 @@ diff -Naur --exclude=build --exclude=konsole-23.08.2 konsrc/src/MainWindow.cpp k
  #if KWINDOWSYSTEM_VERSION < QT_VERSION_CHECK(5, 82, 0)
          KWindowEffects::enableBlurBehind(winId(), blur);
  #else
-diff -Naur --exclude=build --exclude=konsole-23.08.2 konsrc/src/macosvibrancy.h kon-blur/src/macosvibrancy.h
+diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej konsrc/src/macosvibrancy.h kon-blur/src/macosvibrancy.h
 --- konsrc/src/macosvibrancy.h	1970-01-01 01:00:00
 +++ kon-blur/src/macosvibrancy.h	2026-12-24 23:54:47
 @@ -0,0 +1,37 @@
@@ -130,10 +152,10 @@ diff -Naur --exclude=build --exclude=konsole-23.08.2 konsrc/src/macosvibrancy.h 
 +}
 +
 +#endif // MACOSVIBRANCY_H
-diff -Naur --exclude=build --exclude=konsole-23.08.2 konsrc/src/macosvibrancy.mm kon-blur/src/macosvibrancy.mm
+diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej konsrc/src/macosvibrancy.mm kon-blur/src/macosvibrancy.mm
 --- konsrc/src/macosvibrancy.mm	1970-01-01 01:00:00
-+++ kon-blur/src/macosvibrancy.mm	2026-12-24 23:54:47
-@@ -0,0 +1,82 @@
++++ kon-blur/src/macosvibrancy.mm	2026-12-25 00:10:35
+@@ -0,0 +1,87 @@
 +/*
 +    SPDX-FileCopyrightText: 2026 ENI <eni@local>
 +
@@ -185,8 +207,13 @@ diff -Naur --exclude=build --exclude=konsole-23.08.2 konsrc/src/macosvibrancy.mm
 +        if (effectView != nil) {
 +            [effectView removeFromSuperview];
 +        }
-+        window.opaque = YES;
-+        window.backgroundColor = [NSColor windowBackgroundColor];
++        // The window stays translucent even without the effect view: a colour
++        // scheme can ask for transparency without asking for blur, and an opaque
++        // Qt window would composite that alpha against its own background colour
++        // instead of against the desktop. A fully opaque scheme paints every
++        // pixel, so this costs nothing there.
++        window.opaque = NO;
++        window.backgroundColor = [NSColor clearColor];
 +        return;
 +    }
 +
@@ -216,7 +243,39 @@ diff -Naur --exclude=build --exclude=konsole-23.08.2 konsrc/src/macosvibrancy.mm
 +}
 +}
 +}
-diff -Naur --exclude=build --exclude=konsole-23.08.2 konsrc/src/terminalDisplay/TerminalPainter.cpp kon-blur/src/terminalDisplay/TerminalPainter.cpp
+diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej konsrc/src/profile/ProfileManager.cpp kon-blur/src/profile/ProfileManager.cpp
+--- konsrc/src/profile/ProfileManager.cpp	2023-10-10 04:28:12
++++ kon-blur/src/profile/ProfileManager.cpp	2026-12-25 00:10:24
+@@ -215,6 +215,28 @@
+             _defaultProfile = profile;
+         }
+     }
++
++#ifdef Q_OS_MACOS
++    // Qt on macOS never reads XDG_CONFIG_DIRS, so KSharedConfig cannot see the
++    // system-wide konsolerc that names the default profile. DefaultProfile came
++    // back empty on every machine that had no konsolerc of its own, the built-in
++    // profile stayed in charge, and none of the settings shipped with the port
++    // (command line font, 50k scrollback, Breeze Blurred) ever applied. Name the
++    // profile here instead of relying on a configuration file.
++    if (_defaultProfile.data() == _builtinProfile.data()) {
++        const QString macProfile = QStringLiteral("MacOS.profile");
++        const QString breezeProfile = QStringLiteral("Breeze.profile");
++        for (int pass = 0; pass < 2 && _defaultProfile.data() == _builtinProfile.data(); ++pass) {
++            const QString &wanted = pass == 0 ? macProfile : breezeProfile;
++            for (const Profile::Ptr &profile : _profiles) {
++                if (profile->path().endsWith(QLatin1Char('/') + wanted)) {
++                    _defaultProfile = profile;
++                    break;
++                }
++            }
++        }
++    }
++#endif
+ }
+ 
+ void ProfileManager::saveSettings()
+diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej konsrc/src/terminalDisplay/TerminalPainter.cpp kon-blur/src/terminalDisplay/TerminalPainter.cpp
 --- konsrc/src/terminalDisplay/TerminalPainter.cpp	2023-10-10 04:28:12
 +++ kon-blur/src/terminalDisplay/TerminalPainter.cpp	2026-12-24 23:54:20
 @@ -551,11 +551,12 @@

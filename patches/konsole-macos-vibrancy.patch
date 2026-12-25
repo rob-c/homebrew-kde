@@ -154,8 +154,8 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej konsrc/src/macosvibra
 +#endif // MACOSVIBRANCY_H
 diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej konsrc/src/macosvibrancy.mm kon-blur/src/macosvibrancy.mm
 --- konsrc/src/macosvibrancy.mm	1970-01-01 01:00:00
-+++ kon-blur/src/macosvibrancy.mm	2026-12-25 00:10:35
-@@ -0,0 +1,87 @@
++++ kon-blur/src/macosvibrancy.mm	2026-12-25 00:24:04
+@@ -0,0 +1,133 @@
 +/*
 +    SPDX-FileCopyrightText: 2026 ENI <eni@local>
 +
@@ -166,6 +166,8 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej konsrc/src/macosvibra
 +
 +#import <AppKit/AppKit.h>
 +
++#include <QtCore/QByteArray>
++
 +// The identifier lets a second call find the view it inserted last time instead
 +// of stacking another one on top of it, which is what happens when the user
 +// toggles the setting back and forth in the profile dialog.
@@ -175,6 +177,52 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej konsrc/src/macosvibra
 +{
 +namespace MacOSVibrancy
 +{
++// The macOS materials differ far more than the name suggests: the default
++// underWindowBackground follows the system appearance and is very dark in Dark
++// Mode - the wallpaper survives as a hint of colour, which is what a native
++// frosted window looks like, but it is not everyone's taste. Two environment
++// variables let the choice be made without a rebuild:
++//   KONSOLE_MACOS_VIBRANCY_MATERIAL=under|fullscreen|sidebar|menu|popover|hud|selection
++//   KONSOLE_MACOS_VIBRANCY_APPEARANCE=system|light|dark
++static NSVisualEffectMaterial konsoleVibrancyMaterial()
++{
++    const QByteArray requested = qgetenv("KONSOLE_MACOS_VIBRANCY_MATERIAL").trimmed().toLower();
++    if (@available(macOS 10.14, *)) {
++        if (requested == "sidebar") {
++            return NSVisualEffectMaterialSidebar;
++        }
++        if (requested == "selection") {
++            return NSVisualEffectMaterialSelection;
++        }
++        if (requested == "hud" || requested == "hudwindow") {
++            return NSVisualEffectMaterialHUDWindow;
++        }
++        if (requested == "menu") {
++            return NSVisualEffectMaterialMenu;
++        }
++        if (requested == "popover") {
++            return NSVisualEffectMaterialPopover;
++        }
++        if (requested == "fullscreen" || requested == "fullscreenui") {
++            return NSVisualEffectMaterialFullScreenUI;
++        }
++        return NSVisualEffectMaterialUnderWindowBackground;
++    }
++    return NSVisualEffectMaterialWindowBackground;
++}
++
++static void konsoleVibrancyAppearance(NSVisualEffectView *effectView)
++{
++    const QByteArray requested = qgetenv("KONSOLE_MACOS_VIBRANCY_APPEARANCE").trimmed().toLower();
++    if (@available(macOS 10.14, *)) {
++        if (requested == "light") {
++            effectView.appearance = [NSAppearance appearanceNamed:NSAppearanceNameVibrantLight];
++        } else if (requested == "dark") {
++            effectView.appearance = [NSAppearance appearanceNamed:NSAppearanceNameVibrantDark];
++        }
++    }
++}
++
 +void setEnabled(WId windowId, bool enabled)
 +{
 +    if (windowId == 0) {
@@ -224,16 +272,14 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej konsrc/src/macosvibra
 +        effectView.state = NSVisualEffectStateActive;
 +        // Follow the window as it is resized or goes full screen.
 +        effectView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-+        if (@available(macOS 10.14, *)) {
-+            // The material iTerm2's "Blur" uses: the desktop behind the window,
-+            // blurred, with the window's own colour laid over it.
-+            effectView.material = NSVisualEffectMaterialUnderWindowBackground;
-+        } else {
-+            effectView.material = NSVisualEffectMaterialWindowBackground;
-+        }
 +        [containerView addSubview:effectView positioned:NSWindowBelow relativeTo:qtView];
 +    }
 +
++    // The view itself is cached between calls, so set the material and the
++    // appearance here rather than only at creation: switching the blur off and on
++    // again then picks up a changed environment instead of the stale one.
++    effectView.material = konsoleVibrancyMaterial();
++    konsoleVibrancyAppearance(effectView);
 +    [effectView setFrame:[qtView frame]];
 +
 +    // Without these two the window's own background colour hides the effect

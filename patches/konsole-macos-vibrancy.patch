@@ -154,8 +154,8 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej konsrc/src/macosvibra
 +#endif // MACOSVIBRANCY_H
 diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej konsrc/src/macosvibrancy.mm kon-blur/src/macosvibrancy.mm
 --- konsrc/src/macosvibrancy.mm	1970-01-01 01:00:00
-+++ kon-blur/src/macosvibrancy.mm	2026-12-25 00:24:04
-@@ -0,0 +1,133 @@
++++ kon-blur/src/macosvibrancy.mm	2026-12-25 00:32:10
+@@ -0,0 +1,136 @@
 +/*
 +    SPDX-FileCopyrightText: 2026 ENI <eni@local>
 +
@@ -177,12 +177,11 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej konsrc/src/macosvibra
 +{
 +namespace MacOSVibrancy
 +{
-+// The macOS materials differ far more than the name suggests: the default
-+// underWindowBackground follows the system appearance and is very dark in Dark
-+// Mode - the wallpaper survives as a hint of colour, which is what a native
-+// frosted window looks like, but it is not everyone's taste. Two environment
-+// variables let the choice be made without a rebuild:
-+//   KONSOLE_MACOS_VIBRANCY_MATERIAL=under|fullscreen|sidebar|menu|popover|hud|selection
++// The macOS materials differ far more than the name suggests: underWindowBackground
++// follows the system appearance and is very dark in Dark Mode, where the wallpaper
++// survives only as a hint of colour. two environment variables let the choice be
++// made without a rebuild:
++//   KONSOLE_MACOS_VIBRANCY_MATERIAL=fullscreen (default)|under|sidebar|menu|popover|hud|selection
 +//   KONSOLE_MACOS_VIBRANCY_APPEARANCE=system|light|dark
 +static NSVisualEffectMaterial konsoleVibrancyMaterial()
 +{
@@ -203,10 +202,14 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej konsrc/src/macosvibra
 +        if (requested == "popover") {
 +            return NSVisualEffectMaterialPopover;
 +        }
-+        if (requested == "fullscreen" || requested == "fullscreenui") {
-+            return NSVisualEffectMaterialFullScreenUI;
++        if (requested == "under" || requested == "underwindowbackground") {
++            return NSVisualEffectMaterialUnderWindowBackground;
 +        }
-+        return NSVisualEffectMaterialUnderWindowBackground;
++        // Default. Measured against a saturated backdrop, fullScreenUI keeps more
++        // of the wallpaper in the frost than underWindowBackground does in Dark
++        // Mode - the wallpaper's hues stay recognisable instead of collapsing to
++        // a grey shift, which is what Konsole with a blur looks like on Linux.
++        return NSVisualEffectMaterialFullScreenUI;
 +    }
 +    return NSVisualEffectMaterialWindowBackground;
 +}

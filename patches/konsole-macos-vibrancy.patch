@@ -1,4 +1,4 @@
-diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej konsrc/CMakeLists.txt kon-blur/CMakeLists.txt
+diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.08.2 konsrc/CMakeLists.txt kon-blur/CMakeLists.txt
 --- konsrc/CMakeLists.txt	2023-10-10 04:28:12
 +++ kon-blur/CMakeLists.txt	2026-12-24 23:54:26
 @@ -21,6 +21,12 @@
@@ -14,7 +14,18 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej konsrc/CMakeLists.txt
  find_package(ECM ${KF_MIN_VERSION} REQUIRED NO_MODULE)
  set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} ${ECM_MODULE_PATH})
  
-diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej konsrc/src/CMakeLists.txt kon-blur/src/CMakeLists.txt
+diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.08.2 konsrc/desktop/konsoleui.rc kon-blur/desktop/konsoleui.rc
+--- konsrc/desktop/konsoleui.rc	2023-10-10 04:28:12
++++ kon-blur/desktop/konsoleui.rc	2026-12-26 00:04:07
+@@ -6,6 +6,7 @@
+         <Menu name="file"><text>File</text>
+             <Action name="new-window"/>
+             <Action name="new-tab"/>
++            <Action name="new-tab-profile"/>
+             <Action name="clone-tab"/>
+             <Separator/>
+             <DefineGroup name="session-operations"/>
+diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.08.2 konsrc/src/CMakeLists.txt kon-blur/src/CMakeLists.txt
 --- konsrc/src/CMakeLists.txt	2023-10-10 04:28:12
 +++ kon-blur/src/CMakeLists.txt	2026-12-24 23:58:33
 @@ -299,7 +299,15 @@
@@ -47,10 +58,10 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej konsrc/src/CMakeLists
  
  set_target_properties(konsoleapp PROPERTIES
      VERSION ${KONSOLEPRIVATE_VERSION}
-diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej konsrc/src/MainWindow.cpp kon-blur/src/MainWindow.cpp
+diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.08.2 konsrc/src/MainWindow.cpp kon-blur/src/MainWindow.cpp
 --- konsrc/src/MainWindow.cpp	2023-10-10 04:28:12
-+++ kon-blur/src/MainWindow.cpp	2026-12-25 00:40:51
-@@ -7,10 +7,14 @@
++++ kon-blur/src/MainWindow.cpp	2026-12-26 00:03:43
+@@ -7,12 +7,17 @@
  // Own
  #include "MainWindow.h"
  #include "AppColorSchemeChooser.h"
@@ -64,8 +75,11 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej konsrc/src/MainWindow
 +#include <QTimer>
  #include <QMouseEvent>
  #include <QScreen>
++#include <QToolBar>
  #include <QWindow>
-@@ -85,6 +89,16 @@
+ 
+ // KDE
+@@ -85,6 +90,16 @@
      setAttribute(Qt::WA_NativeWindow);
  
      updateUseTransparency();
@@ -82,7 +96,30 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej konsrc/src/MainWindow
  
      // create actions for menus
      setupActions();
-@@ -207,7 +221,16 @@
+@@ -116,6 +131,22 @@
+     // The "Create" flag will make it call createGUI()
+     setupGUI(guiOpts, xmlFile);
+ 
++#ifdef Q_OS_MACOS
++    // A macOS window toolbar is icon-only; the label under every icon is a KDE
++    // convention. Drawing the toolbar inside the title bar is the native look -
++    // KONSOLE_MACOS_UNIFIED_TOOLBAR=0 keeps the separate toolbar for testing.
++    if (QToolBar *mainToolBar = toolBar()) {
++        mainToolBar->setToolButtonStyle(Qt::ToolButtonIconOnly);
++        mainToolBar->setIconSize(QSize(18, 18));
++        mainToolBar->setMovable(false);
++        const bool unifiedToolBar = !qEnvironmentVariableIsSet("KONSOLE_MACOS_UNIFIED_TOOLBAR")
++            || (qEnvironmentVariableIntValue("KONSOLE_MACOS_UNIFIED_TOOLBAR") != 0);
++        if (unifiedToolBar) {
++            setUnifiedTitleAndToolBarOnMac(true);
++        }
++    }
++#endif
++
+     // remember the original menu accelerators for later use
+     rememberMenuAccelerators();
+ 
+@@ -207,7 +238,16 @@
          return;
      }
  
@@ -99,29 +136,102 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej konsrc/src/MainWindow
  
      setAttribute(Qt::WA_TranslucentBackground, useTranslucency);
      setAttribute(Qt::WA_NoSystemBackground, false);
-@@ -395,6 +418,21 @@
-     collection->addAction(QStringLiteral("new-tab"), _newTabMenuAction);
-     collection->setShortcutsConfigurable(_newTabMenuAction, true);
- 
+@@ -344,6 +384,12 @@
+     for (IKonsolePlugin *plugin : _plugins) {
+         plugin->activeViewChanged(controller, this);
+     }
++
 +#ifdef Q_OS_MACOS
-+    // A KActionMenu bound to a key equivalent opens its popup on macOS instead of
-+    // triggering, so Command+T showed the profile list and never made a tab. Keep
-+    // the menu for the File submenu without a shortcut, and give Command+T to a
-+    // plain action, which is what every native macOS tabbed app does with it.
++    // Plugging the controller merged its actions into the XMLGUI menus; prune
++    // the separators the merge left behind once the menu layout has settled.
++    QTimer::singleShot(0, this, &MainWindow::tidyMenus);
++#endif
+ }
+ 
+ void MainWindow::activeViewTitleChanged(ViewProperties *properties)
+@@ -387,6 +433,27 @@
+     KActionCollection *collection = actionCollection();
+ 
+     // File Menu
++#ifdef Q_OS_MACOS
++    // Native macOS tabbed applications give Command+T to a plain New Tab item
++    // and offer the profile list on a submenu of its own. A KActionMenu bound
++    // to a key equivalent opens its popup on macOS instead of triggering, so
++    // the shortcut has to live on a plain action either way, and the menu entry
++    // that carries it is the visible New Tab item - the native menu bar shows
++    // Command+T next to it just like Terminal.app does.
++    QAction *newTabAction = collection->addAction(QStringLiteral("new-tab"), this, &MainWindow::newTab);
++    newTabAction->setIcon(QIcon::fromTheme(QStringLiteral("tab-new")));
++    newTabAction->setText(i18nc("@action:inmenu", "&New Tab"));
++    collection->setDefaultShortcut(newTabAction, Konsole::ACCEL | Qt::Key_T);
++    collection->setShortcutsConfigurable(newTabAction, false);
++    newTabAction->setAutoRepeat(false);
++
++    _newTabMenuAction = new KActionMenu(QIcon::fromTheme(QStringLiteral("tab-new")), i18nc("@action:inmenu", "New Tab with &Profile"), collection);
 +    collection->setDefaultShortcut(_newTabMenuAction, QKeySequence());
 +    collection->setShortcutsConfigurable(_newTabMenuAction, false);
-+    QAction *newTabShortcutAction = collection->addAction(QStringLiteral("new-tab-shortcut"));
-+    newTabShortcutAction->setText(i18nc("@action", "New Tab"));
-+    collection->setDefaultShortcut(newTabShortcutAction, Konsole::ACCEL | Qt::Key_T);
-+    collection->setShortcutsConfigurable(newTabShortcutAction, false);
-+    newTabShortcutAction->setAutoRepeat(false);
-+    connect(newTabShortcutAction, &QAction::triggered, this, &MainWindow::newTab);
++    _newTabMenuAction->setAutoRepeat(false);
++    connect(_newTabMenuAction, &KActionMenu::triggered, this, &MainWindow::newTab);
++    collection->addAction(QStringLiteral("new-tab-profile"), _newTabMenuAction);
++#else
+     _newTabMenuAction = new KActionMenu(QIcon::fromTheme(QStringLiteral("tab-new")), i18nc("@action:inmenu", "&New Tab"), collection);
+     collection->setDefaultShortcut(_newTabMenuAction, Konsole::ACCEL | Qt::Key_T);
+     collection->setShortcutsConfigurable(_newTabMenuAction, true);
+@@ -394,6 +461,7 @@
+     connect(_newTabMenuAction, &KActionMenu::triggered, this, &MainWindow::newTab);
+     collection->addAction(QStringLiteral("new-tab"), _newTabMenuAction);
+     collection->setShortcutsConfigurable(_newTabMenuAction, true);
 +#endif
-+
+ 
      QAction *menuAction = collection->addAction(QStringLiteral("clone-tab"));
      menuAction->setIcon(QIcon::fromTheme(QStringLiteral("tab-duplicate")));
-     menuAction->setText(i18nc("@action:inmenu", "&Clone Tab"));
-@@ -1048,6 +1086,11 @@
+@@ -412,7 +480,13 @@
+     menuAction = collection->addAction(QStringLiteral("close-window"));
+     menuAction->setIcon(QIcon::fromTheme(QStringLiteral("window-close")));
+     menuAction->setText(i18nc("@action:inmenu", "Close Window"));
++#ifdef Q_OS_MACOS
++    // Command+Q quits on macOS. The window behind the tabs is Command+Shift+W,
++    // the way Terminal.app and iTerm2 bind it.
++    collection->setDefaultShortcut(menuAction, Konsole::ACCEL | Qt::SHIFT | Qt::Key_W);
++#else
+     collection->setDefaultShortcut(menuAction, Konsole::ACCEL | Qt::Key_Q);
++#endif
+     connect(menuAction, &QAction::triggered, this, &Konsole::MainWindow::close);
+ 
+     // Bookmark Menu
+@@ -424,7 +498,15 @@
+ 
+     // Settings Menu
+     _toggleMenuBarAction = KStandardAction::showMenubar(menuBar(), &QMenuBar::setVisible, collection);
++#ifdef Q_OS_MACOS
++    // The menu bar belongs to the system and cannot be hidden on macOS. The
++    // action stays in the collection for the controller code that binds it,
++    // without a shortcut (Command+M is Minimize) and without a menu entry.
++    collection->setDefaultShortcut(_toggleMenuBarAction, QKeySequence());
++    _toggleMenuBarAction->setVisible(false);
++#else
+     collection->setDefaultShortcut(_toggleMenuBarAction, Konsole::ACCEL | Qt::Key_M);
++#endif
+     connect(_toggleMenuBarAction, &QAction::triggered, [=] {
+         // Remove menubar icons set for the hamburger menu, so they don't override
+         // the text when they appear in the in-window menubar
+@@ -437,7 +519,15 @@
+ 
+     // Full Screen
+     menuAction = KStandardAction::fullScreen(this, &MainWindow::viewFullScreen, this, collection);
++#ifdef Q_OS_MACOS
++    // Qt's Cocoa integration adds the native "Enter Full Screen" item bound to
++    // Control+Command+F. The F11 item is a Linux leftover that otherwise shows
++    // up next to it in the View menu.
++    collection->setDefaultShortcut(menuAction, QKeySequence());
++    menuAction->setVisible(false);
++#else
+     collection->setDefaultShortcut(menuAction, Qt::Key_F11);
++#endif
+ 
+     KStandardAction::configureNotifications(this, &MainWindow::configureNotifications, collection);
+     KStandardAction::keyBindings(this, &MainWindow::showShortcutsDialog, collection);
+@@ -1048,6 +1138,11 @@
      _blurEnabled = blur;
  
      if (!_pluggedController->isKonsolePart()) {
@@ -133,7 +243,89 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej konsrc/src/MainWindow
  #if KWINDOWSYSTEM_VERSION < QT_VERSION_CHECK(5, 82, 0)
          KWindowEffects::enableBlurBehind(winId(), blur);
  #else
-diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej konsrc/src/ViewManager.cpp kon-blur/src/ViewManager.cpp
+@@ -1108,6 +1203,49 @@
+     }
+ }
+ 
++#ifdef Q_OS_MACOS
++void MainWindow::tidyMenus()
++{
++    // KXMLGui builds every menu from ui_standards.rc, the application rc file
++    // and the plugged controller's actions, then hides the entries that do not
++    // apply. Separators next to a hidden entry, or next to a DefineGroup that
++    // stayed empty, survive that merge - which is how the Settings menu ended
++    // up with three separators in a row. Cocoa menus never show leading,
++    // trailing or doubled separators, so hide them here; and give titles that
++    // end in three ASCII dots the ellipsis character every macOS menu uses.
++    const auto menus = menuBar()->findChildren<QMenu *>();
++    for (QMenu *menu : menus) {
++        QList<QAction *> visibleActions;
++        const auto actions = menu->actions();
++        visibleActions.reserve(actions.size());
++        for (QAction *action : actions) {
++            if (!action->isVisible()) {
++                continue;
++            }
++            QString text = action->text();
++            if (text.endsWith(QLatin1String("..."))) {
++                text.chop(3);
++                text += QChar(0x2026);
++                action->setText(text);
++            }
++            visibleActions.append(action);
++        }
++        for (int i = 0; i < visibleActions.size(); ++i) {
++            QAction *action = visibleActions.at(i);
++            if (!action->isSeparator()) {
++                continue;
++            }
++            const bool atStart = (i == 0);
++            const bool atEnd = (i == visibleActions.size() - 1);
++            const bool doubled = (i > 0) && visibleActions.at(i - 1)->isSeparator();
++            if (atStart || atEnd || doubled) {
++                action->setVisible(false);
++            }
++        }
++    }
++}
++#endif
++
+ void MainWindow::showEvent(QShowEvent *event)
+ {
+     // Apply this code on first show only
+@@ -1132,6 +1270,16 @@
+ 
+     // Call parent method
+     KXmlGuiWindow::showEvent(event);
++
++#ifdef Q_OS_MACOS
++    // The Cocoa menu bar exists only once the window has been shown; run the
++    // cosmetic pass when the event loop is back so AppKit's own menu items are
++    // in place already.
++    QTimer::singleShot(0, this, [this] {
++        MacOSVibrancy::polishApplicationMenu();
++        tidyMenus();
++    });
++#endif
+ }
+ 
+ void MainWindow::triggerAction(const QString &name) const
+diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.08.2 konsrc/src/MainWindow.h kon-blur/src/MainWindow.h
+--- konsrc/src/MainWindow.h	2023-10-10 04:28:12
++++ kon-blur/src/MainWindow.h	2026-12-26 00:03:43
+@@ -203,6 +203,11 @@
+     // with the same name in 'source' (see QAction::ActiveShortcut)
+     static void syncActiveShortcuts(KActionCollection *dest, const KActionCollection *source);
+     void updateHamburgerMenu();
++#ifdef Q_OS_MACOS
++    // Hide separators left behind by hidden actions and empty XMLGUI groups in
++    // the native menu bar, and give menu titles the Cocoa ellipsis.
++    void tidyMenus();
++#endif
+ 
+ private:
+     ViewManager *_viewManager;
+diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.08.2 konsrc/src/ViewManager.cpp kon-blur/src/ViewManager.cpp
 --- konsrc/src/ViewManager.cpp	2023-10-10 04:28:12
 +++ kon-blur/src/ViewManager.cpp	2026-12-25 00:53:18
 @@ -113,14 +113,27 @@
@@ -164,10 +356,10 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej konsrc/src/ViewManage
      collection->addAction(QStringLiteral("split-view-top-bottom"), action);
      splitViewActions->addAction(action);
  
-diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej konsrc/src/macosvibrancy.h kon-blur/src/macosvibrancy.h
+diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.08.2 konsrc/src/macosvibrancy.h kon-blur/src/macosvibrancy.h
 --- konsrc/src/macosvibrancy.h	1970-01-01 01:00:00
-+++ kon-blur/src/macosvibrancy.h	2026-12-24 23:54:47
-@@ -0,0 +1,37 @@
++++ kon-blur/src/macosvibrancy.h	2026-12-26 00:03:04
+@@ -0,0 +1,59 @@
 +/*
 +    SPDX-FileCopyrightText: 2026 ENI <eni@local>
 +
@@ -177,7 +369,10 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej konsrc/src/macosvibra
 +#ifndef MACOSVIBRANCY_H
 +#define MACOSVIBRANCY_H
 +
++#include <QtCore/QString>
 +#include <QtGui/qwindowdefs.h>
++
++#include <functional>
 +
 +namespace Konsole
 +{
@@ -198,17 +393,36 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej konsrc/src/macosvibra
 +void setEnabled(WId windowId, bool enabled);
 +
 +/**
-+ * Report the size of a character cell to any process that asked.
-+ * Kept here so the Objective-C++ stays in one translation unit.
++ * Select a local path in its Finder window, like the "Reveal in Finder"
++ * command every macOS application offers.
++ *
++ * @param nativePath an absolute path to a file or directory
 + */
++void revealInFinder(const QString &nativePath);
++
++/**
++ * Bring the Cocoa application menu in line with current macOS. Qt's menu
++ * loader still titles its settings item "Preferences...", while AppKit and
++ * every current macOS application call it "Settings...".
++ */
++void polishApplicationMenu();
++
++/**
++ * Install the Dock menu (New Window) and the Dock-click reopen handler on
++ * Qt's application delegate. Call setNewWindowCallback() first; it is
++ * invoked whenever macOS asks the running application for a window while
++ * none is open.
++ */
++void setNewWindowCallback(std::function<void()> callback);
++void installApplicationHandlers();
 +}
 +}
 +
 +#endif // MACOSVIBRANCY_H
-diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej konsrc/src/macosvibrancy.mm kon-blur/src/macosvibrancy.mm
+diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.08.2 konsrc/src/macosvibrancy.mm kon-blur/src/macosvibrancy.mm
 --- konsrc/src/macosvibrancy.mm	1970-01-01 01:00:00
-+++ kon-blur/src/macosvibrancy.mm	2026-12-25 00:32:10
-@@ -0,0 +1,136 @@
++++ kon-blur/src/macosvibrancy.mm	2026-12-26 00:05:55
+@@ -0,0 +1,261 @@
 +/*
 +    SPDX-FileCopyrightText: 2026 ENI <eni@local>
 +
@@ -218,13 +432,72 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej konsrc/src/macosvibra
 +#include "macosvibrancy.h"
 +
 +#import <AppKit/AppKit.h>
++#import <objc/runtime.h>
 +
 +#include <QtCore/QByteArray>
++
++#include <functional>
++#include <utility>
 +
 +// The identifier lets a second call find the view it inserted last time instead
 +// of stacking another one on top of it, which is what happens when the user
 +// toggles the setting back and forth in the profile dialog.
 +static NSString *const kKonsoleVibrancyIdentifier = @"org.kde.konsole.vibrancy";
++
++// The Dock menu and the reopen event have to call back into the Application
++// object that lives in main(); a std::function set from there keeps this
++// translation unit free of Konsole headers.
++static std::function<void()> gKonsoleNewWindowCallback;
++
++@interface KonsoleDockMenuTarget : NSObject
++- (void)newWindowFromDock:(id)sender;
++@end
++
++@implementation KonsoleDockMenuTarget
++- (void)newWindowFromDock:(id)sender
++{
++    (void)sender;
++    if (gKonsoleNewWindowCallback) {
++        gKonsoleNewWindowCallback();
++    }
++}
++@end
++
++// -[NSApplicationDelegate applicationDockMenu:]. The menu object and its
++// target are kept for the lifetime of the process: AppKit does not retain the
++// target of a menu item for us, and the menu is shown every time the user
++// right-clicks the Dock icon.
++static NSMenu *konsoleDockMenu(id self, SEL cmd, NSApplication *sender)
++{
++    (void)self;
++    (void)cmd;
++    (void)sender;
++    static NSMenu *menu = nil;
++    static KonsoleDockMenuTarget *target = nil;
++    if (menu == nil) {
++        target = [[KonsoleDockMenuTarget alloc] init];
++        menu = [[NSMenu alloc] initWithTitle:@"Konsole"];
++        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:@"New Window" action:@selector(newWindowFromDock:) keyEquivalent:@""];
++        item.target = target;
++        [menu addItem:item];
++    }
++    return menu;
++}
++
++// -[NSApplicationDelegate applicationShouldHandleReopen:hasVisibleWindows:].
++// A Dock click, or `open` on the bundle, while the application is running
++// with no window open creates one instead of leaving the user with just a
++// menu bar - the behavior of Terminal.app and iTerm2.
++static BOOL konsoleShouldHandleReopen(id self, SEL cmd, NSApplication *sender, BOOL hasVisibleWindows)
++{
++    (void)self;
++    (void)cmd;
++    (void)sender;
++    if (!hasVisibleWindows && gKonsoleNewWindowCallback) {
++        gKonsoleNewWindowCallback();
++    }
++    return YES;
++}
 +
 +namespace Konsole
 +{
@@ -343,9 +616,127 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej konsrc/src/macosvibra
 +    window.opaque = NO;
 +    window.backgroundColor = [NSColor clearColor];
 +}
++
++void revealInFinder(const QString &nativePath)
++{
++    if (nativePath.isEmpty()) {
++        return;
++    }
++    NSURL *url = [NSURL fileURLWithPath:nativePath.toNSString()];
++    if (url == nil) {
++        return;
++    }
++    [[NSWorkspace sharedWorkspace] activateFileViewerSelectingURLs:@[ url ]];
++}
++
++void polishApplicationMenu()
++{
++    NSMenu *mainMenu = [NSApp mainMenu];
++    if (mainMenu == nil || mainMenu.numberOfItems < 2) {
++        return;
++    }
++    // The second top-level item is the application menu; Qt's QCocoaMenuLoader
++    // fills it with About, Preferences, Services, Hide, Quit and the system's
++    // own "Quit and Keep Windows". Only the preferences title is stale: macOS
++    // 13 renamed the command to "Settings..." and Qt 5 never rewrites it after
++    // menu creation.
++    NSMenu *appMenu = [[mainMenu itemAtIndex:1] submenu];
++    if (appMenu == nil) {
++        return;
++    }
++    for (NSMenuItem *item in appMenu.itemArray) {
++        if ([item.title hasPrefix:@"Preferences"]) {
++            item.title = @"Settings…";
++        }
++    }
++}
++
++void setNewWindowCallback(std::function<void()> callback)
++{
++    gKonsoleNewWindowCallback = std::move(callback);
++}
++
++void installApplicationHandlers()
++{
++    id<NSApplicationDelegate> delegate = [NSApp delegate];
++    if (delegate == nil) {
++        return;
++    }
++    Class delegateClass = object_getClass(delegate);
++
++    // Qt's own Cocoa delegate implements both methods; replacing the
++    // implementations in place keeps the class itself intact (and keeps any
++    // other callers of the delegate working).
++    Method dockMenu = class_getInstanceMethod(delegateClass, @selector(applicationDockMenu:));
++    if (dockMenu != nullptr) {
++        method_setImplementation(dockMenu, (IMP)konsoleDockMenu);
++    } else {
++        class_addMethod(delegateClass, @selector(applicationDockMenu:), (IMP)konsoleDockMenu, "@@:@");
++    }
++
++    Method reopen = class_getInstanceMethod(delegateClass, @selector(applicationShouldHandleReopen:hasVisibleWindows:));
++    if (reopen != nullptr) {
++        method_setImplementation(reopen, (IMP)konsoleShouldHandleReopen);
++    } else {
++        const QByteArray types = QByteArray("[email protected]:@") + QByteArray(@encode(BOOL));
++        class_addMethod(delegateClass, @selector(applicationShouldHandleReopen:hasVisibleWindows:), (IMP)konsoleShouldHandleReopen, types.constData());
++    }
 +}
 +}
-diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej konsrc/src/profile/ProfileManager.cpp kon-blur/src/profile/ProfileManager.cpp
++}
+diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.08.2 konsrc/src/main.cpp kon-blur/src/main.cpp
+--- konsrc/src/main.cpp	2023-10-10 04:28:12
++++ kon-blur/src/main.cpp	2026-12-26 00:04:27
+@@ -15,6 +15,9 @@
+ #include "ViewManager.h"
+ #include "config-konsole.h"
+ #include "widgets/ViewContainer.h"
++#ifdef Q_OS_MACOS
++#include "macosvibrancy.h"
++#endif
+ 
+ // OS specific
+ #include <QApplication>
+@@ -153,6 +156,12 @@
+     }
+ 
+     auto app = new QApplication(argc, argv);
++#ifdef Q_OS_MACOS
++    // macOS applications stay alive when their last window closes: the menu bar
++    // and Dock icon remain, Command+N and a Dock click open a fresh window (see
++    // MacOSVibrancy::installApplicationHandlers below), and Command+Q quits.
++    app->setQuitOnLastWindowClosed(false);
++#endif
+     /**
+      * For Windows: use Breeze if available
+      * Of all tested styles that works the best for us
+@@ -246,6 +255,15 @@
+     // of Konsole is started.
+     QObject::connect(&dbusService, &KDBusService::activateRequested, &konsoleApp, &Application::slotActivateRequested);
+ 
++#ifdef Q_OS_MACOS
++    // The Dock menu's "New Window" item and a Dock click with every window
++    // closed both take the same path as a second `konsole` invocation.
++    Konsole::MacOSVibrancy::setNewWindowCallback([&konsoleApp] {
++        konsoleApp.slotActivateRequested(QStringList(), QString());
++    });
++    Konsole::MacOSVibrancy::installApplicationHandlers();
++#endif
++
+     if (app->isSessionRestored()) {
+         restoreSession(konsoleApp);
+     } else {
+@@ -269,6 +287,9 @@
+     // Since we've allocated the QApplication on the heap for the KDBusService workaround,
+     // we need to delete it manually before returning from main().
+     int ret = app->exec();
++#ifdef Q_OS_MACOS
++    Konsole::MacOSVibrancy::setNewWindowCallback(nullptr);
++#endif
+     delete app;
+     return ret;
+ }
+diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.08.2 konsrc/src/profile/ProfileManager.cpp kon-blur/src/profile/ProfileManager.cpp
 --- konsrc/src/profile/ProfileManager.cpp	2023-10-10 04:28:12
 +++ kon-blur/src/profile/ProfileManager.cpp	2026-12-25 00:10:24
 @@ -215,6 +215,28 @@
@@ -377,7 +768,112 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej konsrc/src/profile/Pr
  }
  
  void ProfileManager::saveSettings()
-diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej konsrc/src/terminalDisplay/TerminalPainter.cpp kon-blur/src/terminalDisplay/TerminalPainter.cpp
+diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.08.2 konsrc/src/session/SessionController.cpp kon-blur/src/session/SessionController.cpp
+--- konsrc/src/session/SessionController.cpp	2023-10-10 04:28:12
++++ kon-blur/src/session/SessionController.cpp	2026-12-26 00:04:07
+@@ -8,6 +8,10 @@
+ // Own
+ #include "SessionController.h"
+ 
++#ifdef Q_OS_MACOS
++#include "macosvibrancy.h"
++#endif
++
+ #include "profile/ProfileManager.h"
+ #include "terminalDisplay/TerminalColor.h"
+ #include "terminalDisplay/TerminalFonts.h"
+@@ -15,6 +19,7 @@
+ // Qt
+ #include <QAction>
+ #include <QApplication>
++#include <QDir>
+ 
+ #include <QFileDialog>
+ #include <QIcon>
+@@ -663,7 +668,11 @@
+ 
+     // Open Browser
+     action = collection->addAction(QStringLiteral("open-browser"), this, &SessionController::openBrowser);
++#ifdef Q_OS_MACOS
++    action->setText(i18n("Reveal in Finder"));
++#else
+     action->setText(i18n("Open File Manager"));
++#endif
+     action->setIcon(QIcon::fromTheme(QStringLiteral("system-file-manager")));
+ 
+     // Copy and Paste
+@@ -731,11 +740,21 @@
+     action = collection->addAction(QStringLiteral("select-all"), this, &SessionController::selectAll);
+     action->setText(i18n("&Select All"));
+     action->setIcon(QIcon::fromTheme(QStringLiteral("edit-select-all")));
++#ifdef Q_OS_MACOS
++    // Command+A is Select All in every macOS text view.
++    collection->setDefaultShortcut(action, Konsole::ACCEL | Qt::Key_A);
++#endif
+ 
+     action = collection->addAction(QStringLiteral("select-mode"), this, &SessionController::selectMode);
+     action->setText(i18n("Select &Mode"));
+     action->setIcon(QIcon::fromTheme(QStringLiteral("edit-select")));
++#ifdef Q_OS_MACOS
++    // Command+Shift+D is Split View Top/Bottom on macOS, so Select Mode keeps
++    // the Control+Shift+D triple instead of taking a Command chord away.
++    collection->setDefaultShortcut(action, QKeySequence(Qt::META | Qt::SHIFT | Qt::Key_D));
++#else
+     collection->setDefaultShortcut(action, QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_D));
++#endif
+ 
+     action = collection->addAction(QStringLiteral("select-line"), this, &SessionController::selectLine);
+     action->setText(i18n("Select &Line"));
+@@ -910,7 +929,12 @@
+     action->setVisible(false);
+ 
+     toggleAction = new KToggleAction(i18n("Monitor for &Activity"), this);
++#ifdef Q_OS_MACOS
++    // Command+A selects all text; the activity monitor moves to Command+Shift+A.
++    collection->setDefaultShortcut(toggleAction, Konsole::ACCEL | Qt::SHIFT | Qt::Key_A);
++#else
+     collection->setDefaultShortcut(toggleAction, Konsole::ACCEL | Qt::Key_A);
++#endif
+     action = collection->addAction(QStringLiteral("monitor-activity"), toggleAction);
+     connect(action, &QAction::toggled, this, &Konsole::SessionController::monitorActivity);
+     action->setIcon(QIcon::fromTheme(QStringLiteral("tools-media-optical-burn")));
+@@ -942,7 +966,12 @@
+ 
+     action = collection->addAction(QStringLiteral("reset-font-size"), this, &SessionController::resetFontSize);
+     action->setText(i18n("Reset Font Size"));
++#ifdef Q_OS_MACOS
++    // Command+0 is "back to actual size" in every native macOS application.
++    collection->setDefaultShortcut(action, QKeySequence(Konsole::ACCEL | Qt::Key_0));
++#else
+     collection->setDefaultShortcut(action, Qt::CTRL | Qt::ALT | Qt::Key_0);
++#endif
+ 
+ #ifndef Q_OS_WIN
+     // Send signal
+@@ -1228,6 +1257,22 @@
+ //   2) transform url to get the desired result (ssh -> sftp, etc)
+ void SessionController::openBrowser()
+ {
++#ifdef Q_OS_MACOS
++    // There is no KIO file manager behind KRun on macOS: "Open File Manager"
++    // has to mean Finder, and Finder's native verb is Reveal - select the
++    // hovered file, or the current directory, in its parent window.
++    QString path;
++    if (_currentHotSpot && _currentHotSpot->type() == HotSpot::File) {
++        auto *fileHotSpot = qobject_cast<FileFilterHotSpot *>(_currentHotSpot.get());
++        assert(fileHotSpot);
++        path = fileHotSpot->fileItem().url().toLocalFile();
++    }
++    if (path.isEmpty()) {
++        path = url().isLocalFile() ? url().toLocalFile() : QDir::homePath();
++    }
++    MacOSVibrancy::revealInFinder(path);
++    return;
++#endif
+     // if we requested the browser on a file, we can't use OpenUrlJob
+     // because it does not open the file in a browser, it opens another program
+     // based on it's mime type.
+diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.08.2 konsrc/src/terminalDisplay/TerminalPainter.cpp kon-blur/src/terminalDisplay/TerminalPainter.cpp
 --- konsrc/src/terminalDisplay/TerminalPainter.cpp	2023-10-10 04:28:12
 +++ kon-blur/src/terminalDisplay/TerminalPainter.cpp	2026-12-24 23:54:20
 @@ -551,11 +551,12 @@

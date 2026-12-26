@@ -27,37 +27,26 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.
              <DefineGroup name="session-operations"/>
 diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.08.2 konsrc/src/CMakeLists.txt kon-blur/src/CMakeLists.txt
 --- konsrc/src/CMakeLists.txt	2023-10-10 04:28:12
-+++ kon-blur/src/CMakeLists.txt	2026-12-24 23:58:33
-@@ -299,7 +299,15 @@
++++ kon-blur/src/CMakeLists.txt	2026-12-26 00:14:12
+@@ -299,6 +299,18 @@
  
  install(TARGETS konsoleprivate ${KDE_INSTALL_TARGETS_DEFAULT_ARGS} LIBRARY NAMELINK_SKIP)
  
 +if(APPLE)
 +    # macosvibrancy.mm is Objective-C++: it talks to NSVisualEffectView, which is
-+    # how a macOS window blurs what is behind it. KWindowEffects cannot do this.
-+    set(konsoleapp_vibrancy_SRCS macosvibrancy.mm)
++    # how a macOS window blurs what is behind it, plus the Dock menu and the
++    # reopen handler. KWindowEffects cannot do any of this. It lives in
++    # konsoleprivate because both that library (SessionController's Reveal in
++    # Finder) and konsoleapp (MainWindow, main) call into it.
++    target_sources(konsoleprivate PRIVATE macosvibrancy.mm)
 +    set_source_files_properties(macosvibrancy.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
++    find_library(APPKIT_FRAMEWORK AppKit)
++    target_link_libraries(konsoleprivate PRIVATE ${APPKIT_FRAMEWORK})
 +endif()
 +
  add_library(konsoleapp SHARED Application.cpp
-+   ${konsoleapp_vibrancy_SRCS}
     MainWindow.cpp
     settings/ConfigurationDialog.cpp
-    settings/ConfigDialogButtonGroupManager.cpp
-@@ -327,6 +335,13 @@
-   KF${QT_MAJOR_VERSION}::NotifyConfig
-   KF${QT_MAJOR_VERSION}::Crash
- )
-+
-+if(APPLE)
-+    # NSVisualEffectView, NSWindow and NSColor come from AppKit. This has to stay
-+    # a plain (non-keyword) call like the one above: CMake forbids mixing the two
-+    # signatures on the same target.
-+    target_link_libraries(konsoleapp "-framework AppKit")
-+endif()
- 
- set_target_properties(konsoleapp PROPERTIES
-     VERSION ${KONSOLEPRIVATE_VERSION}
 diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.08.2 konsrc/src/MainWindow.cpp kon-blur/src/MainWindow.cpp
 --- konsrc/src/MainWindow.cpp	2023-10-10 04:28:12
 +++ kon-blur/src/MainWindow.cpp	2026-12-26 00:03:43
@@ -358,8 +347,8 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.
  
 diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.08.2 konsrc/src/macosvibrancy.h kon-blur/src/macosvibrancy.h
 --- konsrc/src/macosvibrancy.h	1970-01-01 01:00:00
-+++ kon-blur/src/macosvibrancy.h	2026-12-26 00:03:04
-@@ -0,0 +1,59 @@
++++ kon-blur/src/macosvibrancy.h	2026-12-26 00:14:12
+@@ -0,0 +1,61 @@
 +/*
 +    SPDX-FileCopyrightText: 2026 ENI <eni@local>
 +
@@ -373,6 +362,8 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.
 +#include <QtGui/qwindowdefs.h>
 +
 +#include <functional>
++
++#include "konsoleprivate_export.h"
 +
 +namespace Konsole
 +{
@@ -390,7 +381,7 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.
 + */
 +namespace MacOSVibrancy
 +{
-+void setEnabled(WId windowId, bool enabled);
++KONSOLEPRIVATE_EXPORT void setEnabled(WId windowId, bool enabled);
 +
 +/**
 + * Select a local path in its Finder window, like the "Reveal in Finder"
@@ -398,14 +389,14 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.
 + *
 + * @param nativePath an absolute path to a file or directory
 + */
-+void revealInFinder(const QString &nativePath);
++KONSOLEPRIVATE_EXPORT void revealInFinder(const QString &nativePath);
 +
 +/**
 + * Bring the Cocoa application menu in line with current macOS. Qt's menu
 + * loader still titles its settings item "Preferences...", while AppKit and
 + * every current macOS application call it "Settings...".
 + */
-+void polishApplicationMenu();
++KONSOLEPRIVATE_EXPORT void polishApplicationMenu();
 +
 +/**
 + * Install the Dock menu (New Window) and the Dock-click reopen handler on
@@ -413,8 +404,8 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.
 + * invoked whenever macOS asks the running application for a window while
 + * none is open.
 + */
-+void setNewWindowCallback(std::function<void()> callback);
-+void installApplicationHandlers();
++KONSOLEPRIVATE_EXPORT void setNewWindowCallback(std::function<void()> callback);
++KONSOLEPRIVATE_EXPORT void installApplicationHandlers();
 +}
 +}
 +

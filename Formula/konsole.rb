@@ -8,18 +8,19 @@ class Konsole < Formula
   head "https://invent.kde.org/utilities/konsole.git", branch: "master"
 
   # Everything the two resources below are pulled from, so the URLs stay short.
-  repo_url = "https://raw.githubusercontent.com/rob-c/homebrew-kde/cfb6725635b379e008d2b12cbb56d54558221810"
+  repo_url = "https://raw.githubusercontent.com/rob-c/homebrew-kde/8f11e63d04e1c3f538297ad0a15391d6ef55294a"
 
   # macOS: KWindowEffects::enableBlurBehind() has no backend here, so a profile
   # with "Blur background" ticked got a translucent window with nothing blurred,
   # and TerminalPainter threw the colour scheme's alpha away entirely. The patch
   # gives the window a real NSVisualEffectView and lets the alpha through, and
-  # carries the native integration: unified title bar/toolbar, Dock menu, reopen
-  # handling, Reveal in Finder, Command-based shortcuts, menu clean-up, and the
-  # app staying alive with no open windows like Terminal.app.
+  # carries the native integration: clean macOS title-bar chrome with the KDE
+  # toolbars hidden on first run, Dock menu, reopen handling, Reveal in Finder,
+  # Command-based shortcuts, menu clean-up, and the app staying alive with no open
+  # windows like Terminal.app.
   patch do
     url "#{repo_url}/patches/konsole-macos-vibrancy.patch"
-    sha256 "77998c4b2df9dacfd2a57c30618cc2385b2b2ecf2d563840485622158a2ac6b5"
+    sha256 "563b4557a6754ab625886a284c2de2bd88f28cbc9aeca9ab285b39b55aee3429"
   end
 
   # Breeze with 85% opacity and blur switched on: the look Kubuntu ships and the

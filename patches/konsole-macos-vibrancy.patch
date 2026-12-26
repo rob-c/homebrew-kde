@@ -49,7 +49,7 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.
     settings/ConfigurationDialog.cpp
 diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.08.2 konsrc/src/MainWindow.cpp kon-blur/src/MainWindow.cpp
 --- konsrc/src/MainWindow.cpp	2023-10-10 04:28:12
-+++ kon-blur/src/MainWindow.cpp	2026-12-26 02:32:55
++++ kon-blur/src/MainWindow.cpp	2026-12-26 03:10:03
 @@ -7,12 +7,17 @@
  // Own
  #include "MainWindow.h"
@@ -292,7 +292,7 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.
  #if KWINDOWSYSTEM_VERSION < QT_VERSION_CHECK(5, 82, 0)
          KWindowEffects::enableBlurBehind(winId(), blur);
  #else
-@@ -1108,12 +1256,77 @@
+@@ -1108,12 +1256,81 @@
      }
  }
  
@@ -301,6 +301,10 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.
 +{
 +#ifdef Q_OS_MACOS
 +    configureMacToolBars(this);
++    // Titlebar translucency fix: the AppKit titlebar exists only after the
++    // window has been shown, so re-apply it on every polish pass as well as
++    // from setEnabled() when the blur setting changes.
++    MacOSVibrancy::installOpaqueTitlebar(winId());
 +#endif
 +    // KXMLGui builds every menu from ui_standards.rc, the application rc file
 +    // and the plugged controller's actions, then hides the entries that do not
@@ -370,7 +374,7 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.
          if (!KonsoleSettings::rememberWindowSize() || !wasWindowGeometrySaved()) {
              // Delay resizing to here, so that the other parts of the UI
              // (ViewManager, TabbedViewContainer, TerminalDisplay ... etc)
-@@ -1132,6 +1345,16 @@
+@@ -1132,6 +1349,16 @@
  
      // Call parent method
      KXmlGuiWindow::showEvent(event);
@@ -435,8 +439,8 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.
  
 diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.08.2 konsrc/src/macosvibrancy.h kon-blur/src/macosvibrancy.h
 --- konsrc/src/macosvibrancy.h	1970-01-01 01:00:00
-+++ kon-blur/src/macosvibrancy.h	2026-12-26 00:14:12
-@@ -0,0 +1,61 @@
++++ kon-blur/src/macosvibrancy.h	2026-12-26 03:10:03
+@@ -0,0 +1,72 @@
 +/*
 +    SPDX-FileCopyrightText: 2026 ENI <eni@local>
 +
@@ -472,6 +476,17 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.
 +KONSOLEPRIVATE_EXPORT void setEnabled(WId windowId, bool enabled);
 +
 +/**
++ * Keep the AppKit titlebar opaque while the terminal content stays
++ * translucent. Qt's translucent window gives the NSWindow a clear background
++ * colour, which leaves the titlebar transparent as well; this inserts a fill
++ * behind the titlebar's own views using the system window background colour.
++ *
++ * Call it again after the window has been shown (or in a menu-polish pass),
++ * because the NSTitlebarContainerView does not exist until AppKit creates it.
++ */
++KONSOLEPRIVATE_EXPORT void installOpaqueTitlebar(WId windowId);
++
++/**
 + * Select a local path in its Finder window, like the "Reveal in Finder"
 + * command every macOS application offers.
 + *
@@ -500,8 +515,8 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.
 +#endif // MACOSVIBRANCY_H
 diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.08.2 konsrc/src/macosvibrancy.mm kon-blur/src/macosvibrancy.mm
 --- konsrc/src/macosvibrancy.mm	1970-01-01 01:00:00
-+++ kon-blur/src/macosvibrancy.mm	2026-12-26 00:18:37
-@@ -0,0 +1,262 @@
++++ kon-blur/src/macosvibrancy.mm	2026-12-26 03:10:03
+@@ -0,0 +1,363 @@
 +/*
 +    SPDX-FileCopyrightText: 2026 ENI <eni@local>
 +
@@ -522,6 +537,86 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.
 +// of stacking another one on top of it, which is what happens when the user
 +// toggles the setting back and forth in the profile dialog.
 +static NSString *const kKonsoleVibrancyIdentifier = @"org.kde.konsole.vibrancy";
++
++// The titlebar is an AppKit view, not a Qt widget. A translucent window has a
++// clear window background colour, which also leaves the titlebar transparent
++// (the desktop shows through it). macOS applications do not do that: only the
++// document area is translucent, the titlebar stays opaque. This identifier
++// marks the opaque view we insert behind the titlebar's own subviews.
++static NSString *const kKonsoleTitlebarOpaqueIdentifier = @"org.kde.konsole.titlebar-opaque";
++
++// Fills the titlebar strip with the system window background colour. Using
++// the dynamic system colour means it follows Light/Dark Mode and switches
++// back and forth when the system appearance changes.
++@interface KonsoleTitlebarBackgroundView : NSView
++@end
++
++@implementation KonsoleTitlebarBackgroundView
++
++- (BOOL)isOpaque
++{
++    return YES;
++}
++
++- (void)drawRect:(NSRect)dirtyRect
++{
++    (void)dirtyRect;
++    [[NSColor windowBackgroundColor] setFill];
++    NSRectFill(self.bounds);
++}
++
++- (void)viewDidChangeEffectiveAppearance
++{
++    [super viewDidChangeEffectiveAppearance];
++    [self setNeedsDisplay:YES];
++}
++
++@end
++
++// Add (or refresh) the opaque background behind an NSTitlebarContainerView.
++// The container is a sibling of Qt's content view in the NSThemeFrame, so
++// covering it does not touch the content area or its NSVisualEffectView.
++static void installOpaqueTitlebarForWindow(NSWindow *window, NSView *qtView)
++{
++    (void)window;
++    NSView *themeFrame = [qtView superview];
++    if (themeFrame == nil) {
++        return;
++    }
++
++    Class titlebarContainerClass = NSClassFromString(@"NSTitlebarContainerView");
++    NSView *titlebarContainer = nil;
++    for (NSView *view in [themeFrame subviews]) {
++        if (titlebarContainerClass != Nil && [view isKindOfClass:titlebarContainerClass]) {
++            titlebarContainer = view;
++            break;
++        }
++    }
++    if (titlebarContainer == nil) {
++        return;
++    }
++
++    NSView *background = nil;
++    for (NSView *view in [titlebarContainer subviews]) {
++        if ([[view identifier] isEqualToString:kKonsoleTitlebarOpaqueIdentifier]) {
++            background = view;
++            break;
++        }
++    }
++
++    if (background == nil) {
++        background = [[KonsoleTitlebarBackgroundView alloc] initWithFrame:[titlebarContainer bounds]];
++        background.identifier = kKonsoleTitlebarOpaqueIdentifier;
++        background.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
++        // Index 0 puts us underneath NSTitlebarBackgroundView, the titlebar
++        // button view and the decoration view, so traffic lights, title text
++        // and the hairline separator stay on top of the fill.
++        [titlebarContainer insertSubview:background atIndex:0];
++    } else {
++        [background setFrame:[titlebarContainer bounds]];
++    }
++    [background setNeedsDisplay:YES];
++}
 +
 +// The Dock menu and the reopen event have to call back into the Application
 +// object that lives in main(); a std::function set from there keeps this
@@ -670,6 +765,7 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.
 +        // pixel, so this costs nothing there.
 +        window.opaque = NO;
 +        window.backgroundColor = [NSColor clearColor];
++        installOpaqueTitlebarForWindow(window, qtView);
 +        return;
 +    }
 +
@@ -694,6 +790,26 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.
 +    // view completely.
 +    window.opaque = NO;
 +    window.backgroundColor = [NSColor clearColor];
++    installOpaqueTitlebarForWindow(window, qtView);
++}
++
++void installOpaqueTitlebar(WId windowId)
++{
++    if (windowId == 0) {
++        return;
++    }
++
++    NSView *qtView = (__bridge NSView *)reinterpret_cast<void *>(windowId);
++    NSWindow *window = [qtView window];
++    if (window == nil) {
++        return;
++    }
++    // Qt's content view is the direct subview of the theme frame. Guard the
++    // call so that a window without a native titlebar is simply left alone.
++    if ([qtView superview] == nil) {
++        return;
++    }
++    installOpaqueTitlebarForWindow(window, qtView);
 +}
 +
 +void revealInFinder(const QString &nativePath)

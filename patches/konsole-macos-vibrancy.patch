@@ -49,7 +49,7 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.
     settings/ConfigurationDialog.cpp
 diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.08.2 konsrc/src/MainWindow.cpp kon-blur/src/MainWindow.cpp
 --- konsrc/src/MainWindow.cpp	2023-10-10 04:28:12
-+++ kon-blur/src/MainWindow.cpp	2026-12-26 00:18:37
++++ kon-blur/src/MainWindow.cpp	2026-12-26 00:28:03
 @@ -7,12 +7,17 @@
  // Own
  #include "MainWindow.h"
@@ -243,7 +243,7 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.
  #if KWINDOWSYSTEM_VERSION < QT_VERSION_CHECK(5, 82, 0)
          KWindowEffects::enableBlurBehind(winId(), blur);
  #else
-@@ -1108,6 +1214,49 @@
+@@ -1108,6 +1214,62 @@
      }
  }
  
@@ -257,8 +257,18 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.
 +    // up with three separators in a row. Cocoa menus never show leading,
 +    // trailing or doubled separators, so hide them here; and give titles that
 +    // end in three ASCII dots the ellipsis character every macOS menu uses.
-+    const auto menus = menuBar()->findChildren<QMenu *>();
-+    for (QMenu *menu : menus) {
++    // KXMLGUI parents its QMenus to the window, not to the QMenuBar - a
++    // findChildren on menuBar() comes back empty. Walk the menu bar's actions
++    // instead, following each menu action down into its submenus.
++    QList<QMenu *> menus;
++    const auto topActions = menuBar()->actions();
++    for (QAction *topAction : topActions) {
++        if (QMenu *menu = topAction->menu()) {
++            menus.append(menu);
++        }
++    }
++    for (int m = 0; m < menus.size(); ++m) {
++        QMenu *menu = menus.at(m);
 +        QList<QAction *> visibleActions;
 +        const auto actions = menu->actions();
 +        visibleActions.reserve(actions.size());
@@ -271,6 +281,9 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.
 +                text.chop(3);
 +                text += QChar(0x2026);
 +                action->setText(text);
++            }
++            if (QMenu *submenu = action->menu()) {
++                menus.append(submenu);
 +            }
 +            visibleActions.append(action);
 +        }
@@ -293,7 +306,7 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.
  void MainWindow::showEvent(QShowEvent *event)
  {
      // Apply this code on first show only
-@@ -1132,6 +1281,16 @@
+@@ -1132,6 +1294,16 @@
  
      // Call parent method
      KXmlGuiWindow::showEvent(event);

@@ -515,8 +515,8 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.
 +#endif // MACOSVIBRANCY_H
 diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.08.2 konsrc/src/macosvibrancy.mm kon-blur/src/macosvibrancy.mm
 --- konsrc/src/macosvibrancy.mm	1970-01-01 01:00:00
-+++ kon-blur/src/macosvibrancy.mm	2026-12-26 03:10:03
-@@ -0,0 +1,363 @@
++++ kon-blur/src/macosvibrancy.mm	2026-12-26 03:12:25
+@@ -0,0 +1,364 @@
 +/*
 +    SPDX-FileCopyrightText: 2026 ENI <eni@local>
 +
@@ -608,10 +608,11 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.
 +        background = [[KonsoleTitlebarBackgroundView alloc] initWithFrame:[titlebarContainer bounds]];
 +        background.identifier = kKonsoleTitlebarOpaqueIdentifier;
 +        background.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-+        // Index 0 puts us underneath NSTitlebarBackgroundView, the titlebar
-+        // button view and the decoration view, so traffic lights, title text
-+        // and the hairline separator stay on top of the fill.
-+        [titlebarContainer insertSubview:background atIndex:0];
++        // Put us underneath NSTitlebarBackgroundView, the titlebar button
++        // view and the decoration view, so traffic lights, title text and the
++        // hairline separator stay on top of the fill.
++        NSView *firstSubview = [[titlebarContainer subviews] firstObject];
++        [titlebarContainer addSubview:background positioned:NSWindowBelow relativeTo:firstSubview];
 +    } else {
 +        [background setFrame:[titlebarContainer bounds]];
 +    }

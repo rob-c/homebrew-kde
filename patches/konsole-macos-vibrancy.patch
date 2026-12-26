@@ -49,7 +49,7 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.
     settings/ConfigurationDialog.cpp
 diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.08.2 konsrc/src/MainWindow.cpp kon-blur/src/MainWindow.cpp
 --- konsrc/src/MainWindow.cpp	2023-10-10 04:28:12
-+++ kon-blur/src/MainWindow.cpp	2026-12-26 00:28:03
++++ kon-blur/src/MainWindow.cpp	2026-12-26 02:32:55
 @@ -7,12 +7,17 @@
  // Own
  #include "MainWindow.h"
@@ -68,7 +68,68 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.
  #include <QWindow>
  
  // KDE
-@@ -85,6 +90,16 @@
+@@ -71,6 +76,60 @@
+ 
+ using namespace Konsole;
+ 
++#ifdef Q_OS_MACOS
++// KDE toolbars are a Windows/Linux convention. Terminal.app and iTerm2 ship
++// without one, and Qt 5's setUnifiedTitleAndToolBarOnMac() draws nothing on
++// current macOS, so a macOS Konsole starts with clean title-bar chrome: both
++// KXMLGUI toolbars stay icon-only but are hidden on first run. The choice is
++// remembered in UiSettings, so Settings > Toolbars Shown still turns them back
++// on and survives later launches. KONSOLE_MACOS_TOOLBARS=1 or =0 overrides.
++static void applyMacToolBarStyle(QToolBar *bar)
++{
++    if (!bar) {
++        return;
++    }
++    bar->setToolButtonStyle(Qt::ToolButtonIconOnly);
++    bar->setIconSize(QSize(18, 18));
++    bar->setMovable(false);
++}
++
++static void configureMacToolBars(QMainWindow *window)
++{
++    if (!window) {
++        return;
++    }
++    QToolBar *mainBar = window->findChild<QToolBar *>(QStringLiteral("mainToolBar"));
++    QToolBar *sessionBar = window->findChild<QToolBar *>(QStringLiteral("sessionToolbar"));
++    applyMacToolBarStyle(mainBar);
++    applyMacToolBarStyle(sessionBar);
++
++    // Both bars are built by different KXMLGUI clients (the window and every
++    // SessionController), so wait until both exist before remembering the
++    // first-run default.
++    if (!mainBar || !sessionBar) {
++        return;
++    }
++
++    KSharedConfigPtr config = KSharedConfig::openConfig(QStringLiteral("konsolerc"));
++    KConfigGroup uiGroup(config, QStringLiteral("UiSettings"));
++    const QString env = qEnvironmentVariable("KONSOLE_MACOS_TOOLBARS");
++    if (!uiGroup.readEntry("MacToolBarsHidden", false)) {
++        if (env != QLatin1String("1")) {
++            mainBar->hide();
++            sessionBar->hide();
++        }
++        uiGroup.writeEntry("MacToolBarsHidden", true);
++        config->sync();
++    } else if (env == QLatin1String("1")) {
++        mainBar->show();
++        sessionBar->show();
++    } else if (env == QLatin1String("0")) {
++        mainBar->hide();
++        sessionBar->hide();
++    }
++}
++#endif
++
+ MainWindow::MainWindow()
+     : KXmlGuiWindow()
+     , _viewManager(nullptr)
+@@ -85,6 +144,16 @@
      setAttribute(Qt::WA_NativeWindow);
  
      updateUseTransparency();
@@ -85,24 +146,12 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.
  
      // create actions for menus
      setupActions();
-@@ -116,6 +131,33 @@
+@@ -116,6 +185,21 @@
      // The "Create" flag will make it call createGUI()
      setupGUI(guiOpts, xmlFile);
  
 +#ifdef Q_OS_MACOS
-+    // A macOS window toolbar is icon-only; the label under every icon is a KDE
-+    // convention. Drawing the toolbar inside the title bar is the native look -
-+    // KONSOLE_MACOS_UNIFIED_TOOLBAR=0 keeps the separate toolbar for testing.
-+    if (QToolBar *mainToolBar = toolBar()) {
-+        mainToolBar->setToolButtonStyle(Qt::ToolButtonIconOnly);
-+        mainToolBar->setIconSize(QSize(18, 18));
-+        mainToolBar->setMovable(false);
-+        const bool unifiedToolBar = !qEnvironmentVariableIsSet("KONSOLE_MACOS_UNIFIED_TOOLBAR")
-+            || (qEnvironmentVariableIntValue("KONSOLE_MACOS_UNIFIED_TOOLBAR") != 0);
-+        if (unifiedToolBar) {
-+            setUnifiedTitleAndToolBarOnMac(true);
-+        }
-+    }
++    configureMacToolBars(this);
 +    // KXMLGUI adds and removes clients - the terminal controller, plugins -
 +    // after the window has been shown, and each merge can leave separators
 +    // stranded next to hidden actions. Re-run the clean-up whenever a merge
@@ -119,7 +168,7 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.
      // remember the original menu accelerators for later use
      rememberMenuAccelerators();
  
-@@ -207,7 +249,16 @@
+@@ -207,7 +291,16 @@
          return;
      }
  
@@ -136,7 +185,7 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.
  
      setAttribute(Qt::WA_TranslucentBackground, useTranslucency);
      setAttribute(Qt::WA_NoSystemBackground, false);
-@@ -344,6 +395,12 @@
+@@ -344,6 +437,12 @@
      for (IKonsolePlugin *plugin : _plugins) {
          plugin->activeViewChanged(controller, this);
      }
@@ -149,7 +198,7 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.
  }
  
  void MainWindow::activeViewTitleChanged(ViewProperties *properties)
-@@ -387,6 +444,27 @@
+@@ -387,6 +486,27 @@
      KActionCollection *collection = actionCollection();
  
      // File Menu
@@ -177,7 +226,7 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.
      _newTabMenuAction = new KActionMenu(QIcon::fromTheme(QStringLiteral("tab-new")), i18nc("@action:inmenu", "&New Tab"), collection);
      collection->setDefaultShortcut(_newTabMenuAction, Konsole::ACCEL | Qt::Key_T);
      collection->setShortcutsConfigurable(_newTabMenuAction, true);
-@@ -394,6 +472,7 @@
+@@ -394,6 +514,7 @@
      connect(_newTabMenuAction, &KActionMenu::triggered, this, &MainWindow::newTab);
      collection->addAction(QStringLiteral("new-tab"), _newTabMenuAction);
      collection->setShortcutsConfigurable(_newTabMenuAction, true);
@@ -185,7 +234,7 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.
  
      QAction *menuAction = collection->addAction(QStringLiteral("clone-tab"));
      menuAction->setIcon(QIcon::fromTheme(QStringLiteral("tab-duplicate")));
-@@ -412,7 +491,13 @@
+@@ -412,7 +533,13 @@
      menuAction = collection->addAction(QStringLiteral("close-window"));
      menuAction->setIcon(QIcon::fromTheme(QStringLiteral("window-close")));
      menuAction->setText(i18nc("@action:inmenu", "Close Window"));
@@ -199,7 +248,7 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.
      connect(menuAction, &QAction::triggered, this, &Konsole::MainWindow::close);
  
      // Bookmark Menu
-@@ -424,7 +509,15 @@
+@@ -424,7 +551,15 @@
  
      // Settings Menu
      _toggleMenuBarAction = KStandardAction::showMenubar(menuBar(), &QMenuBar::setVisible, collection);
@@ -215,7 +264,7 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.
      connect(_toggleMenuBarAction, &QAction::triggered, [=] {
          // Remove menubar icons set for the hamburger menu, so they don't override
          // the text when they appear in the in-window menubar
-@@ -437,7 +530,15 @@
+@@ -437,7 +572,15 @@
  
      // Full Screen
      menuAction = KStandardAction::fullScreen(this, &MainWindow::viewFullScreen, this, collection);
@@ -231,7 +280,7 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.
  
      KStandardAction::configureNotifications(this, &MainWindow::configureNotifications, collection);
      KStandardAction::keyBindings(this, &MainWindow::showShortcutsDialog, collection);
-@@ -1048,6 +1149,11 @@
+@@ -1048,6 +1191,11 @@
      _blurEnabled = blur;
  
      if (!_pluggedController->isKonsolePart()) {
@@ -243,13 +292,16 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.
  #if KWINDOWSYSTEM_VERSION < QT_VERSION_CHECK(5, 82, 0)
          KWindowEffects::enableBlurBehind(winId(), blur);
  #else
-@@ -1108,6 +1214,62 @@
+@@ -1108,12 +1256,77 @@
      }
  }
  
 +#ifdef Q_OS_MACOS
 +void MainWindow::tidyMenus()
 +{
++#ifdef Q_OS_MACOS
++    configureMacToolBars(this);
++#endif
 +    // KXMLGui builds every menu from ui_standards.rc, the application rc file
 +    // and the plugged controller's actions, then hides the entries that do not
 +    // apply. Separators next to a hidden entry, or next to a DefineGroup that
@@ -306,7 +358,19 @@ diff -ruN --exclude=build --exclude=*.orig --exclude=*.rej --exclude=konsole-23.
  void MainWindow::showEvent(QShowEvent *event)
  {
      // Apply this code on first show only
-@@ -1132,6 +1294,16 @@
+     if (_firstShowEvent) {
+         _firstShowEvent = false;
+ 
++#ifdef Q_OS_MACOS
++        // The session controller's KXMLGUI client - and with it the session
++        // toolbar - is merged after the constructor, before the first show.
++        configureMacToolBars(this);
++#endif
++
+         if (!KonsoleSettings::rememberWindowSize() || !wasWindowGeometrySaved()) {
+             // Delay resizing to here, so that the other parts of the UI
+             // (ViewManager, TabbedViewContainer, TerminalDisplay ... etc)
+@@ -1132,6 +1345,16 @@
  
      // Call parent method
      KXmlGuiWindow::showEvent(event);

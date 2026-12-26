@@ -8,7 +8,7 @@ class Konsole < Formula
   head "https://invent.kde.org/utilities/konsole.git", branch: "master"
 
   # Everything the two resources below are pulled from, so the URLs stay short.
-  repo_url = "https://raw.githubusercontent.com/rob-c/homebrew-kde/8f11e63d04e1c3f538297ad0a15391d6ef55294a"
+  repo_url = "https://raw.githubusercontent.com/rob-c/homebrew-kde/9ef0f74e0927824ae2415d684abf6adea9d70d31"
 
   # macOS: KWindowEffects::enableBlurBehind() has no backend here, so a profile
   # with "Blur background" ticked got a translucent window with nothing blurred,
@@ -20,7 +20,7 @@ class Konsole < Formula
   # windows like Terminal.app.
   patch do
     url "#{repo_url}/patches/konsole-macos-vibrancy.patch"
-    sha256 "563b4557a6754ab625886a284c2de2bd88f28cbc9aeca9ab285b39b55aee3429"
+    sha256 "b7532bb36da903941e9306e5bfdbf09a78f7405d0749116ece2caa877d7216b2"
   end
 
   # Breeze with 85% opacity and blur switched on: the look Kubuntu ships and the
